@@ -76,8 +76,17 @@ cards are presentation-only and do not appear in this composition monitor.
    timeline is armed, although marks can only change while released. The
    preview is scaled down, silent, drops frames when the decoder is slower
    than real time, and reverse reopens the file per frame, so it is stepped on
-   long-GOP media. Program shows the live composition, and the timeline must
-   be armed to drive it. Media that is still loading, unreadable or offline cannot be
+   long-GOP media. While the timeline is not armed, **Program shows an
+   isolated preview of the sequence** at the playhead: the frame the tracks
+   make through the mixer's current look, rendered on its own GPU device with
+   its own decoders, so scrubbing and editing show the cut without touching a
+   deck. It follows the playhead and drops frames during unarmed playback.
+   It applies levels, buses, crossfader, layer order, transforms, blend modes
+   and deck effects as they are set, but not master effects, LFO or
+   audio-reactive modulation, output mapping, blackout or freeze, and it
+   does not refresh when only a mixer control changes (move the playhead).
+   A clip that cannot be shown is reported under the monitor instead of
+   drawn black. Arm the timeline and Program is the live mix again. Media that is still loading, unreadable or offline cannot be
    inserted, and clips using it are outlined and labelled on the timeline.
    **Relink…** points an asset at another file and every clip follows.
    If a probe fails, select the asset to see the error and use **Retry**.
@@ -179,7 +188,38 @@ cards are presentation-only and do not appear in this composition monitor.
    clip menu links and unlinks a selection. The Source panel reports whether
    an audio stream was detected and an audio clip whose source has none is
    outlined. Detection does not imply that audio can be decoded or played.
-   Session playback is silent; waveforms and audio mixing are not yet available.
+   **Timeline audio.** Turn on **Audio** in the timeline toolbar to hear
+   the sequence on the system's default output device. It is off by default
+   and is not saved, so a show machine never makes sound unasked. Audio does
+   not need the timeline armed: you can hear an edit without the decks.
+   - It plays forward at normal speed only. During J/L shuttle at other
+     speeds, and in reverse, the timeline is silent. Retimed and reversed
+     audio clips are silent and labelled.
+   - While audio is playing, the **output device is the timeline's clock**:
+     the playhead is the sample the device has consumed, so picture follows
+     sound and they cannot drift apart. When sound starts, armed decks
+     re-seek once to line up with it. Otherwise the wall clock drives the
+     timeline, as before. Device output latency is not compensated, so sound
+     is heard later than the playhead by the device's buffer.
+   - Clip **Gain** (−60 to +24 dB) and linear **Fade in/out** are in the clip
+     inspector; a razor leaves no fade at the cut. Each audio track header has
+     **Solo** and a track gain in dB, with Mute beside Lock. Track gain, solo
+     and mute are not undo steps, like lock.
+   - The toolbar meters show the mix's peaks. Sums above full scale are hard
+     clipped and **CLIP** lights until clicked.
+   - If the device is unplugged or fails, Audio turns itself off with a
+     message and the timeline carries on silently on the wall clock; turn
+     Audio on again to retry. If the mixer cannot keep up, the gap is silence
+     and the playhead waits for it.
+   - Audio clips draw a waveform once their file has been scanned.
+   - Audio-only files (WAV, AIFF, MP3, M4A, AAC, FLAC) import into the pool
+     and go on the targeted audio track. They cannot be auditioned in the
+     Source monitor, which has no sound.
+   - **Export audio…** mixes the open sequence to a 48 kHz 16-bit stereo WAV:
+     the same cuts, gains and fades the timeline plays. An unreadable source
+     fails the export rather than exporting silence.
+   The mix is stereo; a file's best audio stream is used and its other
+   streams are ignored. Sources at another sample rate are resampled.
    **Chroma Key** below the timeline adds a key to the targeted deck's package
    slot. Its RGB, tolerance, edge softness and spill controls affect that live
    deck in both Session and Performance; they are not per-clip edits and are
@@ -191,7 +231,8 @@ cards are presentation-only and do not appear in this composition monitor.
    onion skinning, and real-time decoder loading may skip or black out frames.
    Still clips always play and export from source frame zero: razor, head
    trims and slips on a still leave its source In at zero.
-   Save with the normal project controls. Version 9 stores every sequence
+   Save with the normal project controls. Version 10 adds clip gain and
+   fades and track gain and solo to version 9, which stores every sequence
    and which one is open, exact rates, tracks with their deck routing, audio
    clips and links, the media pool, track lock/mute, disabled clips and
    In/Out marks; older app versions reject it rather than discard them, and
@@ -255,6 +296,29 @@ within a known source duration. Single PNG/JPEG images may be held for an edit
 of any length from source frame zero; support for that hold depends on the
 receiving editor. The checks do not verify audio duration or decode every
 frame. A timeline file is not a rendered movie.
+
+**Export movie…** renders the open sequence, or its In/Out range when
+marked, to a movie at the composition size with the sequence's audio mix
+(48 kHz 16-bit PCM). It runs offline on its own thread and GPU device: the
+live show keeps running, and no deck is used. The picture is exactly what
+the isolated preview shows, frame for frame. Choose the encoding beside the
+button; presets this machine's FFmpeg cannot write are greyed out.
+
+| Preset | Container | Picture | Notes |
+|---|---|---|---|
+| H.264 | MOV | 4:2:0 8-bit, BT.709 limited range, tagged | libx264 at CRF 18, or VideoToolbox when libx264 is absent |
+| ProRes 422 HQ | MOV | 4:2:2 10-bit, BT.709 limited range, tagged | FFmpeg's `prores_ks` |
+| Lossless master | MKV | FFV1, RGB, exact | large; identical exports are identical files |
+
+H.264 and ProRes need an even width and height, so an odd composition size
+is rounded down by one pixel. Progress and **Cancel export** are in the
+toolbar; a cancelled or failed export removes its partial file and leaves
+any existing movie of that name untouched. Every clip in the range is
+checked before the first frame is written: offline, unreadable, audio-only
+or too-short media stops the export with the clip's name. The look is
+captured when the export starts; later changes to the mixer do not affect a
+running export. The encoders come from the FFmpeg library the app is built
+against; their licensing for redistribution has not been reviewed.
 Source edits are independent of a particular live mix's output image.
 
 Sequence clips reference pool assets by id; changing the deck clip grid no
@@ -271,7 +335,13 @@ save/autosave, rather than journal undo/replay.
 2. More than four layers visible at once (Program still shows at most one
    track per deck), a rate-stretch tool, speed ramps and frame blending,
    sequence-level ripple of markers, nested sequences.
-3. Audible audio: decode, sound output, waveforms, gain and fades.
+3. Audio still to do: sound in the Source monitor, scrub and shuttle
+   audio, retimed audio, output device choice and latency compensation,
+   per-stream selection, surround, and audio in the `.otio` export's
+   companion media.
+   Movie export still to do: master effects and modulation in the render,
+   more than four layers at once, alpha output, HDR, AAC audio, and a
+   render queue.
 4. Per-instance effects and keyframes, crossfader/parameter automation tracks,
    transitions, nested sequences and explicit Blender cue tracks.
 5. Offline renderer with a fixed frame clock, deterministic decoder readiness,

@@ -74,6 +74,11 @@ pub struct UiState {
     /// Media the timeline edits with, independent of the deck clip grid.
     pub(crate) media_pool: crate::pool::MediaPool,
     pub(crate) audition: crate::audition::SourceAudition,
+    pub(crate) audio_monitor: crate::session_audio::AudioMonitor,
+    pub(crate) sequence_preview: crate::sequence_render::SequencePreview,
+    pub(crate) movie_preset: virtual_media::MoviePreset,
+    /// Frames done and frames in all, while a movie export runs.
+    pub(crate) movie_progress: Option<(u64, u64)>,
     /// The project's other sequences, in bin order without the open one.
     pub(crate) parked: Vec<session::ParkedSequence>,
     /// Bin position of the open sequence.
@@ -197,6 +202,10 @@ impl Default for UiState {
             sequence: Default::default(),
             media_pool: Default::default(),
             audition: Default::default(),
+            audio_monitor: Default::default(),
+            sequence_preview: Default::default(),
+            movie_preset: virtual_media::MoviePreset::H264,
+            movie_progress: None,
             parked: Vec::new(),
             active_sequence: 0,
             session_editor: Default::default(),
@@ -453,6 +462,9 @@ pub enum UiAction {
     },
     SaveProject,
     ExportSequence,
+    ExportSequenceAudio,
+    ExportMovie,
+    CancelMovieExport,
     /// Choose files to add to the timeline media pool.
     ImportPoolMedia,
     /// Choose a replacement file for a pool asset.

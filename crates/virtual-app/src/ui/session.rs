@@ -223,6 +223,8 @@ pub(crate) struct SessionEditor {
     pub last_tick: Option<Instant>,
     pub last_scrub: Option<Instant>,
     pub fractional: f64,
+    /// The frame the audio device is on, when it is the master clock this frame.
+    pub audio_frame: Option<u64>,
     pub active: [Option<u64>; 4],
     /// Pool asset each deck was last launched with by the timeline.
     pub loaded: [Option<u64>; 4],
@@ -282,6 +284,7 @@ impl Default for SessionEditor {
             last_tick: None,
             last_scrub: None,
             fractional: 0.0,
+            audio_frame: None,
             active: [None; 4],
             loaded: [None; 4],
             saved_bypass: None,
@@ -961,6 +964,9 @@ fn assemble_stop_motion(
             link: 0,
             legacy_linked_audio: false,
             speed: 100,
+            gain_cb: 0,
+            fade_in: 0,
+            fade_out: 0,
             enabled: true,
         });
     }
@@ -1021,6 +1027,9 @@ fn source_clip(
         link: 0,
         legacy_linked_audio: false,
         speed: 100,
+        gain_cb: 0,
+        fade_in: 0,
+        fade_out: 0,
         enabled: true,
     })
 }
@@ -1035,6 +1044,16 @@ fn source_clips(
     audio: Option<u8>,
     pool: &MediaPool,
 ) -> Result<Vec<SequenceClip>, &'static str> {
+    // Audio-only media goes on the audio target alone.
+    if pool
+        .selected_asset()
+        .is_some_and(|asset| asset.audio_only())
+    {
+        let track = audio
+            .filter(|track| sequence.track(*track).is_some())
+            .ok_or("This media is audio only. Target an audio track (click A1) to place it.")?;
+        return Ok(vec![source_clip(sequence, frame, track, pool)?]);
+    }
     let video = source_clip(sequence, frame, track, pool)?;
     let has_audio = pool
         .get(video.asset)
@@ -1192,6 +1211,9 @@ pub(super) fn draw(ui: &mut egui::Ui, state: &mut UiState, actions: &mut Vec<UiA
     let pool = &state.media_pool;
     let seq = &mut state.sequence;
     let ed = &mut state.session_editor;
+    let monitor = &mut state.audio_monitor;
+    let state_movie_preset = &mut state.movie_preset;
+    let movie_progress = state.movie_progress;
     ed.stills = pool.stills();
     let fps = seq.fps;
     let seq_rate = seq.rate();
@@ -1264,6 +1286,78 @@ pub(super) fn draw(ui: &mut egui::Ui, state: &mut UiState, actions: &mut Vec<UiA
         }
         if ui.button("Export timeline…").clicked() {
             actions.push(UiAction::ExportSequence);
+        }
+        if ui
+            .button("Export audio…")
+            .on_hover_text("Mix this sequence's audio clips, with gains and fades, to a 48 kHz stereo WAV")
+            .clicked()
+        {
+            actions.push(UiAction::ExportSequenceAudio);
+        }
+        egui::ComboBox::from_id_salt("movie-preset")
+            .selected_text(state_movie_preset.label())
+            .show_ui(ui, |ui| {
+                for preset in virtual_media::MoviePreset::ALL {
+                    ui.add_enabled_ui(preset.available().is_ok(), |ui| {
+                        ui.selectable_value(state_movie_preset, preset, preset.label())
+                            .on_disabled_hover_text("This machine's FFmpeg has no encoder for this");
+                    });
+                }
+            });
+        match movie_progress {
+            Some((done, total)) => {
+                ui.add(
+                    egui::ProgressBar::new(done as f32 / total.max(1) as f32)
+                        .desired_width(120.0)
+                        .text(format!("{done} / {total}")),
+                );
+                if ui
+                    .button("Cancel export")
+                    .on_hover_text("Stop the movie export and remove the partial file")
+                    .clicked()
+                {
+                    actions.push(UiAction::CancelMovieExport);
+                }
+            }
+            None => {
+                if ui
+                    .button("Export movie…")
+                    .on_hover_text("Render the sequence (the In/Out range when marked) with its audio to a movie, at the composition size. Rendered offline on its own GPU device: the live show keeps running. Uses the mixer's current look; master effects, modulation and output mapping are not applied.")
+                    .clicked()
+                {
+                    actions.push(UiAction::ExportMovie);
+                }
+            }
+        }
+        ui.separator();
+        ui.toggle_value(&mut monitor.enabled, "Audio")
+            .on_hover_text("Play timeline audio on the default output device. Off by default. Audio plays forward at normal speed only; while it plays, the device is the timeline's clock.");
+        if monitor.enabled {
+            // Peak meters, falling back a little each frame.
+            for level in [&mut monitor.left, &mut monitor.right] {
+                let (bar, _) = ui.allocate_exact_size(egui::vec2(46.0, 7.0), egui::Sense::hover());
+                ui.painter().rect_filled(bar, 1.0, palette.stroke);
+                let mut lit = bar;
+                lit.set_width(bar.width() * level.clamp(0.0, 1.0));
+                ui.painter().rect_filled(
+                    lit,
+                    1.0,
+                    if *level > 1.0 { palette.danger } else { AUDIO_COLOR },
+                );
+                *level *= 0.88;
+            }
+            if monitor.clipped
+                && ui
+                    .add(egui::Button::new(egui::RichText::new("CLIP").small().color(palette.danger)))
+                    .on_hover_text("The mix went over full scale and was clipped. Lower a clip or track gain. Click to clear.")
+                    .clicked()
+            {
+                monitor.clipped = false;
+            }
+            ui.weak(&monitor.device);
+        }
+        if !monitor.status.is_empty() {
+            ui.colored_label(palette.warning, &monitor.status);
         }
     });
 
@@ -1566,6 +1660,28 @@ pub(super) fn draw(ui: &mut egui::Ui, state: &mut UiState, actions: &mut Vec<UiA
                         }
                         ui.weak(format!("{} source frame(s)", c.source_used()));
                     });
+                    if is_audio(c.track) {
+                        ui.horizontal_wrapped(|ui| {
+                            let mut decibels = f32::from(c.gain_cb) / 10.0;
+                            ui.label("Gain");
+                            if ui
+                                .add(
+                                    egui::DragValue::new(&mut decibels)
+                                        .range(-60.0..=24.0)
+                                        .speed(0.1)
+                                        .suffix(" dB"),
+                                )
+                                .changed()
+                            {
+                                c.gain_cb = (decibels * 10.0).round() as i16;
+                            }
+                            ui.label("Fade in");
+                            ui.add(egui::DragValue::new(&mut c.fade_in).range(0..=c.duration));
+                            ui.label("Fade out");
+                            ui.add(egui::DragValue::new(&mut c.fade_out).range(0..=c.duration));
+                            ui.weak("frames · linear");
+                        });
+                    }
                 });
             });
         }
@@ -1646,7 +1762,7 @@ pub(super) fn draw(ui: &mut egui::Ui, state: &mut UiState, actions: &mut Vec<UiA
                 ui.small(line);
             }
         });
-    ui.weak("Audio clips are arranged and exported with their edits. Session audio playback, waveforms and rendered movies are not available yet.");
+    ui.weak("Audio clips play when Audio is on, forward at normal speed. Export movie… renders the sequence offline.");
 }
 
 fn draw_tracks(
@@ -1750,6 +1866,40 @@ fn draw_tracks(
                         Some(deck) if deck + 1 < DECK_COUNT => Some(deck + 1),
                         Some(_) => None,
                     };
+                    ed.seek_requested = true;
+                }
+            }
+            if audio {
+                if header
+                    .put(
+                        egui::Rect::from_min_size(
+                            egui::pos2(head.left() + 46.0, top + 3.0),
+                            egui::vec2(36.0, 18.0),
+                        ),
+                        egui::Button::new(egui::RichText::new("Solo").small()).selected(state.solo),
+                    )
+                    .on_hover_text("Hear only soloed audio tracks")
+                    .clicked()
+                {
+                    state.solo = !state.solo;
+                    ed.seek_requested = true;
+                }
+                let mut decibels = f32::from(state.gain_cb) / 10.0;
+                if header
+                    .put(
+                        egui::Rect::from_min_size(
+                            egui::pos2(head.left() + 84.0, top + 3.0),
+                            egui::vec2(42.0, 18.0),
+                        ),
+                        egui::DragValue::new(&mut decibels)
+                            .range(-60.0..=24.0)
+                            .speed(0.1)
+                            .max_decimals(1),
+                    )
+                    .on_hover_text("Track gain in dB")
+                    .changed()
+                {
+                    state.gain_cb = (decibels * 10.0).round() as i16;
                     ed.seek_requested = true;
                 }
             }
@@ -1936,6 +2086,9 @@ fn draw_tracks(
                             {
                                 Some("no audio in source")
                             }
+                            Some(None) if audio && clip.speed != 100 => {
+                                Some("retimed audio is silent")
+                            }
                             // The bridge shows one track per deck at a time.
                             Some(None) if !audio && track.deck.is_none() => Some("no deck"),
                             Some(None) if view.deck_conflict(clip) => Some("shares its deck"),
@@ -1943,8 +2096,41 @@ fn draw_tracks(
                         };
                         let hard = !matches!(
                             problem,
-                            None | Some("loading" | "no deck" | "shares its deck")
+                            None | Some(
+                                "loading" | "no deck" | "shares its deck" | "retimed audio is silent"
+                            )
                         );
+                        // Waveform: one peak per two pixels across what is visible.
+                        if audio
+                            && clip.speed == 100
+                            && let Some(peaks) = asset.and_then(|asset| asset.peaks.as_ref())
+                        {
+                            let span = tile.intersect(visible);
+                            let half = (ROW - 12.0) / 2.0;
+                            let mut x = span.left();
+                            while x < span.right() {
+                                let offset = f64::from((x - tile.left()) / zoom * rate);
+                                let seconds =
+                                    seq_rate.seconds(clip.source_in) + offset / seq_rate.fps();
+                                let index = (seconds
+                                    * f64::from(crate::pool::PEAKS_PER_SECOND))
+                                    as usize;
+                                if let Some(peak) = peaks.get(index) {
+                                    let height = (f32::from(*peak) / 255.0 * half).max(0.5);
+                                    painter.line_segment(
+                                        [
+                                            egui::pos2(x, tile.center().y - height),
+                                            egui::pos2(x, tile.center().y + height),
+                                        ],
+                                        egui::Stroke::new(
+                                            1.0,
+                                            color.gamma_multiply(if live { 0.8 } else { 0.3 }),
+                                        ),
+                                    );
+                                }
+                                x += 2.0;
+                            }
+                        }
                         if hard {
                             painter.rect_stroke(
                                 tile.shrink(2.0),
@@ -3204,6 +3390,9 @@ mod tests {
             link: 0,
             legacy_linked_audio: false,
             speed: 100,
+            gain_cb: 0,
+            fade_in: 0,
+            fade_out: 0,
             enabled: true,
         }
     }
@@ -4393,6 +4582,122 @@ mod tests {
         assert_eq!(saved[1].bin, "Interviews");
         let reloaded = crate::pool::MediaPool::from_project(&saved);
         assert_eq!(reloaded.get(4).unwrap().bin, "B-roll");
+    }
+
+    #[test]
+    fn audio_only_media_goes_to_the_audio_target_and_audio_controls_draw() {
+        let (mut state, id) = with_source(true);
+        // Sound with no picture.
+        let movie = state
+            .media_pool
+            .get_mut(id)
+            .unwrap()
+            .movie
+            .as_mut()
+            .unwrap();
+        movie.visible_extent = [0, 0];
+        assert!(state.media_pool.get(id).unwrap().audio_only());
+        // It lands on the targeted audio track, alone and unlinked.
+        state.session_editor.audio_target = Some(AUDIO_TRACK_BASE + 1);
+        place(&mut state, false);
+        assert_eq!(state.sequence.clips.len(), 1);
+        let clip = state.sequence.clips[0].clone();
+        assert_eq!(
+            (clip.track, clip.link, clip.duration),
+            (AUDIO_TRACK_BASE + 1, 0, 120)
+        );
+        // With no audio track targeted there is nowhere to put it.
+        state.session_editor.audio_target = None;
+        let refused = source_clips(&state.sequence, 0, 0, None, &state.media_pool);
+        assert!(refused.unwrap_err().contains("audio only"));
+        // It has no picture to audition in the Source monitor.
+        assert!(
+            crate::audition::SourceAudition::playable(state.media_pool.get(id).unwrap()).is_none()
+        );
+        // Gain, fades, solo, track gain, a waveform and the meters all draw,
+        // and what they show is what the mixer will play.
+        state.sequence.clips[0].gain_cb = -60;
+        state.sequence.clips[0].fade_in = 15;
+        state.sequence.audio_tracks[1].solo = true;
+        state.sequence.audio_tracks[1].gain_cb = 30;
+        assert!(state.media_pool.set_peaks(
+            id,
+            std::path::Path::new("/show/take.mov"),
+            (0..200).map(|index| index as u8).collect(),
+        ));
+        state.audio_monitor.enabled = true;
+        state.audio_monitor.left = 1.4;
+        state.audio_monitor.clipped = true;
+        state.audio_monitor.device = "Test output · 48000 Hz · 2 ch".into();
+        state.session_editor.selection = vec![clip.id];
+        let ctx = egui::Context::default();
+        let bank = ClipBank::default();
+        for _ in 0..2 {
+            let _ = ctx.run_ui(egui::RawInput::default(), |ui| {
+                super::super::monitors::draw_session(ui, &mut state);
+                draw_bin(ui, &mut state, &bank, &mut Vec::new());
+                draw(ui, &mut state, &mut Vec::new());
+            });
+        }
+        assert!(state.sequence.validate().is_ok());
+        // Drawing changed nothing in the edit; the meter fell back.
+        assert_eq!(state.sequence.clips[0].gain_cb, -60);
+        assert!(state.audio_monitor.left < 1.4 && state.audio_monitor.enabled);
+        let voices = virtual_core::sequence_audio::voices(&state.sequence, 48_000);
+        assert_eq!(voices.len(), 1);
+        assert!((voices[0].gain - 10.0_f32.powf(-0.15)).abs() < 1e-4);
+        assert_eq!(voices[0].fade_in, 24_000);
+        // A retimed audio clip is silent and the mixer leaves it out.
+        state
+            .session_editor
+            .run(&mut state.sequence, Command::SetSpeed(50));
+        assert!(virtual_core::sequence_audio::voices(&state.sequence, 48_000).is_empty());
+        // Razor keeps the outer fade on each piece and none at the cut.
+        state.session_editor.run(&mut state.sequence, Command::Undo);
+        state.sequence.clips[0].fade_out = 10;
+        state.session_editor.frame = 60;
+        state
+            .session_editor
+            .run(&mut state.sequence, Command::Split);
+        let fades: Vec<_> = state
+            .sequence
+            .clips
+            .iter()
+            .map(|clip| (clip.start, clip.fade_in, clip.fade_out))
+            .collect();
+        assert_eq!(fades, vec![(0, 15, 0), (60, 0, 10)]);
+    }
+
+    #[test]
+    fn program_monitor_and_toolbar_draw_preview_export_progress_and_errors() {
+        let (mut state, _) = with_source(true);
+        place(&mut state, true);
+        let ctx = egui::Context::default();
+        let draw_all = |state: &mut UiState| {
+            let mut actions = Vec::new();
+            let _ = ctx.run_ui(egui::RawInput::default(), |ui| {
+                super::super::monitors::draw_session(ui, state);
+                draw(ui, state, &mut actions);
+            });
+            actions
+        };
+        // No preview yet, a preview error, an export in progress, and armed.
+        assert!(draw_all(&mut state).is_empty());
+        state.sequence_preview.error = Some("V1 · take.mov: media is offline; relink it".into());
+        state.movie_progress = Some((12, 45));
+        assert!(draw_all(&mut state).is_empty());
+        state.session_editor.armed = true;
+        state.movie_preset = virtual_media::MoviePreset::Lossless;
+        assert!(draw_all(&mut state).is_empty());
+        // Drawing never changes the edit or the chosen preset.
+        assert_eq!(state.sequence.clips.len(), 2);
+        assert_eq!(state.movie_preset, virtual_media::MoviePreset::Lossless);
+        // Every preset this machine cannot write says why.
+        for preset in virtual_media::MoviePreset::ALL {
+            if let Err(reason) = preset.available() {
+                assert!(reason.contains("FFmpeg"), "{reason}");
+            }
+        }
     }
 
     #[test]

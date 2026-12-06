@@ -14,7 +14,7 @@ use virtual_graph::ProjectGraph;
 pub const PROJECT_FORMAT: &str = "virtual-project";
 /// Pre-rename identity. Still read; never written.
 pub const LEGACY_PROJECT_FORMAT: &str = "oneiroi-project";
-pub const PROJECT_VERSION: u32 = 9;
+pub const PROJECT_VERSION: u32 = 10;
 /// Sequences a project can hold, the active one included.
 pub const MAX_SEQUENCES: usize = 32;
 /// Three LFOs, five audio sources, beat, bar, then eight spectrum bands.
@@ -2177,6 +2177,9 @@ mod tests {
             link: 0,
             legacy_linked_audio: false,
             speed: 100,
+            gain_cb: 0,
+            fade_in: 0,
+            fade_out: 0,
             enabled: true,
         };
         let mut project = ProjectFile::default();

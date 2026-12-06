@@ -104,11 +104,17 @@ fn advance_clock(editor: &mut crate::ui::session::SessionEditor, fps: f64, end: 
     if !editor.playing {
         return;
     }
-    let frames = elapsed * fps * editor.shuttle + editor.fractional;
-    let whole = frames.trunc();
-    let target = editor.frame as i64 + whole as i64;
+    let target = if let Some(frame) = editor.audio_frame.take() {
+        // The audio device is the master clock: go where it is.
+        editor.fractional = 0.0;
+        frame as i64
+    } else {
+        let frames = elapsed * fps * editor.shuttle + editor.fractional;
+        let whole = frames.trunc();
+        editor.fractional = frames - whole;
+        editor.frame as i64 + whole as i64
+    };
     editor.frame = target.max(0) as u64;
-    editor.fractional = frames - whole;
     if editor.shuttle > 0.0 && editor.frame >= end {
         editor.frame = end;
         editor.playing = false;
@@ -308,6 +314,7 @@ impl State {
 
     /// Submit unprobed pool media to the worker and install finished results.
     pub(crate) fn poll_media_pool(&mut self) {
+        self.poll_waveforms();
         for (id, path, token) in self.ui.media_pool.take_unrequested() {
             match self
                 .pool_worker
@@ -362,6 +369,88 @@ impl State {
                 });
             }
             self.window.request_redraw();
+        }
+    }
+
+    /// Ask for waveforms of newly probed audio and install finished ones.
+    pub(crate) fn poll_waveforms(&mut self) {
+        for (id, path) in self.ui.media_pool.take_unwaved() {
+            if !self.wave_worker.submit(id, path, self.project_epoch) {
+                self.ui.media_pool.defer_peaks(id);
+            }
+        }
+        while let Some((id, path, epoch, peaks)) = self.wave_worker.try_recv() {
+            // An unreadable audio stream simply has no waveform.
+            if epoch == self.project_epoch
+                && let Ok(peaks) = peaks
+                && self.ui.media_pool.set_peaks(id, &path, peaks)
+            {
+                self.window.request_redraw();
+            }
+        }
+    }
+
+    /// Mix the open sequence's audio to a WAV file on a worker thread.
+    pub(crate) fn export_sequence_audio(&mut self) {
+        if self.audio_export.is_some() {
+            self.ui.session_editor.status = "An audio export is already running".into();
+            return;
+        }
+        let sequence = self.ui.sequence.clone();
+        if virtual_core::sequence_audio::voices(&sequence, 48_000).is_empty() {
+            self.ui.session_editor.status =
+                "The sequence has no audible audio clips to export".into();
+            return;
+        }
+        let sources: Vec<(u64, PathBuf)> = self
+            .ui
+            .media_pool
+            .assets()
+            .iter()
+            .map(|asset| (asset.id, asset.path.clone()))
+            .collect();
+        let Some(path) = rfd::FileDialog::new()
+            .set_file_name("show.wav")
+            .add_filter("WAV audio", &["wav"])
+            .save_file()
+        else {
+            return;
+        };
+        let (tx, rx) = std::sync::mpsc::sync_channel(1);
+        std::thread::spawn(move || {
+            let result = virtual_media::export_sequence_wav(&path, &sequence, &sources, 48_000)
+                .map(|(frames, clipped)| {
+                    format!(
+                        "Audio exported: {} · {:.1} s{}",
+                        path.display(),
+                        frames as f64 / 48_000.0,
+                        if clipped {
+                            " · the mix clipped; lower a gain and export again"
+                        } else {
+                            ""
+                        }
+                    )
+                });
+            let _ = tx.send(result);
+        });
+        self.audio_export = Some(rx);
+        self.ui.session_editor.status = "Exporting audio mix…".into();
+    }
+
+    pub(crate) fn poll_audio_export(&mut self) {
+        if let Some(receiver) = &self.audio_export {
+            match receiver.try_recv() {
+                Ok(result) => {
+                    self.ui.session_editor.status =
+                        result.unwrap_or_else(|error| format!("Audio export failed: {error}"));
+                    self.audio_export = None;
+                }
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                    self.ui.session_editor.status = "Audio export worker stopped".into();
+                    self.audio_export = None;
+                }
+                Err(std::sync::mpsc::TryRecvError::Empty) => {}
+            }
         }
     }
 
@@ -525,8 +614,9 @@ fn export_sources(
         .collect()
 }
 
-const MEDIA_EXTENSIONS: [&str; 10] = [
-    "mov", "mp4", "m4v", "mkv", "avi", "webm", "mxf", "png", "jpg", "jpeg",
+const MEDIA_EXTENSIONS: [&str; 17] = [
+    "mov", "mp4", "m4v", "mkv", "avi", "webm", "mxf", "png", "jpg", "jpeg", "wav", "aif", "aiff",
+    "mp3", "m4a", "aac", "flac",
 ];
 
 fn is_media(path: &Path) -> bool {
@@ -551,7 +641,7 @@ fn folder_media(path: &Path) -> std::io::Result<Vec<PathBuf>> {
 }
 
 fn media_dialog() -> rfd::FileDialog {
-    rfd::FileDialog::new().add_filter("Video and still media", &MEDIA_EXTENSIONS)
+    rfd::FileDialog::new().add_filter("Video, still and audio media", &MEDIA_EXTENSIONS)
 }
 
 #[cfg(test)]
@@ -672,6 +762,9 @@ mod tests {
             link: 0,
             legacy_linked_audio: false,
             speed: 100,
+            gain_cb: 0,
+            fade_in: 0,
+            fade_out: 0,
             enabled: true,
         }
     }
@@ -834,6 +927,29 @@ mod tests {
         advance_clock(&mut editor, 25.0, 100, now + Duration::from_millis(1040));
         assert_eq!(editor.frame, 100);
         assert!(!editor.playing);
+    }
+
+    #[test]
+    fn audio_master_clock_overrides_the_wall_clock_and_still_stops_at_the_end() {
+        use crate::ui::session::SessionEditor;
+        use std::time::Duration;
+        let now = Instant::now();
+        let mut editor = SessionEditor::default();
+        editor.playing = true;
+        advance_clock(&mut editor, 30.0, 100, now);
+        // A second of wall time passes, but the device has played 12 frames.
+        editor.audio_frame = Some(12);
+        advance_clock(&mut editor, 30.0, 100, now + Duration::from_secs(1));
+        assert_eq!((editor.frame, editor.fractional), (12, 0.0));
+        assert!(editor.audio_frame.is_none(), "consumed each frame");
+        // Without audio the wall clock takes over from where audio left it.
+        advance_clock(&mut editor, 30.0, 100, now + Duration::from_millis(1100));
+        assert_eq!(editor.frame, 15);
+        // Audio reaching the end stops playback like the wall clock does.
+        editor.audio_frame = Some(140);
+        advance_clock(&mut editor, 30.0, 100, now + Duration::from_millis(1200));
+        assert_eq!(editor.frame, 100);
+        assert!(!editor.playing && editor.seek_requested);
     }
 
     #[test]

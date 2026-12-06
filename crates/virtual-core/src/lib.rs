@@ -43,3 +43,4 @@ pub use midi_clock::{
 pub use tempo::{Quantization, TapTempo, TempoClock};
 
 pub mod sequence;
+pub mod sequence_audio;

@@ -150,7 +150,19 @@ pub struct SequenceClip {
     /// `source_in`, which is always the lowest source frame it shows.
     #[serde(default = "normal_speed")]
     pub speed: i32,
+    /// Audio gain in tenths of a decibel (centibels); 0 is unity.
+    #[serde(default)]
+    pub gain_cb: i16,
+    /// Audio fade lengths in sequence frames, from each end of the clip.
+    #[serde(default)]
+    pub fade_in: u64,
+    #[serde(default)]
+    pub fade_out: u64,
 }
+
+/// Gain limits in centibels: −60 dB to +24 dB.
+pub const MIN_GAIN_CB: i16 = -600;
+pub const MAX_GAIN_CB: i16 = 240;
 
 fn normal_speed() -> i32 {
     100
@@ -247,6 +259,12 @@ pub struct SequenceTrack {
     /// Muted tracks keep their clips but contribute nothing to playback.
     #[serde(default)]
     pub muted: bool,
+    /// Audio track gain in centibels; 0 is unity.
+    #[serde(default)]
+    pub gain_cb: i16,
+    /// When any audio track is soloed, only soloed audio tracks are heard.
+    #[serde(default)]
+    pub solo: bool,
 }
 
 /// Which tracks follow a ripple trim.
@@ -494,6 +512,10 @@ impl ShowSequence {
                 .tracks
                 .iter()
                 .any(|track| track.deck.is_some_and(|deck| deck >= DECK_COUNT))
+            || self
+                .audio_tracks
+                .iter()
+                .any(|track| !(MIN_GAIN_CB..=MAX_GAIN_CB).contains(&track.gain_cb))
         {
             return Err("Invalid sequence tracks");
         }
@@ -509,6 +531,9 @@ impl ShowSequence {
                 || clip.duration == 0
                 || clip.end() > limit
                 || !(MIN_SPEED..=MAX_SPEED).contains(&clip.speed.abs())
+                || !(MIN_GAIN_CB..=MAX_GAIN_CB).contains(&clip.gain_cb)
+                || clip.fade_in > limit
+                || clip.fade_out > limit
                 || clip.source_end() > limit.saturating_mul(10)
             {
                 return Err("Invalid sequence clip");
@@ -1368,6 +1393,9 @@ impl ShowSequence {
         right.start = frame;
         right.resize(Edge::Head, offset as i64);
         clip.resize(Edge::Tail, -((clip.duration - offset) as i64));
+        // A cut is not a fade: each piece keeps only its outer fade.
+        right.fade_in = 0;
+        clip.fade_out = 0;
         self.clips.push(right);
         true
     }
@@ -1400,6 +1428,9 @@ mod tests {
             link: 0,
             legacy_linked_audio: false,
             speed: 100,
+            gain_cb: 0,
+            fade_in: 0,
+            fade_out: 0,
             enabled: true,
         }
     }

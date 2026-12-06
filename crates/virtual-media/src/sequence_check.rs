@@ -137,6 +137,9 @@ mod tests {
             link: 0,
             legacy_linked_audio: false,
             speed: 100,
+            gain_cb: 0,
+            fade_in: 0,
+            fade_out: 0,
             enabled: true,
         };
         let mut sequence = ShowSequence {

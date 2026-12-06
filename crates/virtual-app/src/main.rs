@@ -18,6 +18,8 @@ mod project_save;
 mod recovery;
 mod runtime;
 mod sequence;
+mod sequence_render;
+mod session_audio;
 mod shortcuts;
 mod structural;
 mod ui;
@@ -103,6 +105,11 @@ struct State {
     sequence_export: Option<std::sync::mpsc::Receiver<Result<PathBuf, String>>>,
     pool_worker: pool::PoolWorker,
     audition_worker: audition::AuditionWorker,
+    session_audio: session_audio::SessionAudio,
+    wave_worker: pool::WaveWorker,
+    preview_worker: sequence_render::PreviewWorker,
+    movie_job: Option<sequence_render::MovieJob>,
+    audio_export: Option<std::sync::mpsc::Receiver<Result<String, String>>>,
     clock: Clock,
     ui: ui::UiState,
     gpu_info: String,
@@ -704,6 +711,11 @@ impl State {
             sequence_export: None,
             pool_worker: pool::PoolWorker::new(),
             audition_worker: audition::AuditionWorker::new(),
+            session_audio: Default::default(),
+            wave_worker: pool::WaveWorker::new(),
+            preview_worker: sequence_render::PreviewWorker::new(),
+            movie_job: None,
+            audio_export: None,
             clock: Clock::new(Instant::now()),
             ui,
             gpu_info,
@@ -812,6 +824,9 @@ impl State {
         self.ui.effect_reload_failed = self.master_effect_processor.has_reload_errors();
         self.ui.deck_effect_reload_failed = self.compositor.has_deck_effect_reload_errors();
         self.poll_sequence_export();
+        self.poll_audio_export();
+        self.poll_movie_export();
+        self.poll_sequence_preview();
         self.poll_media_pool();
         self.poll_audition(Instant::now());
         self.poll_project_saves();
@@ -831,6 +846,7 @@ impl State {
         self.maybe_autosave(now);
         self.process_launches(now);
         self.update_playback(now);
+        self.process_session_audio();
         self.process_sequence(now);
         if let Some(input) = &self.audio_input {
             input.set_settings(self.ui.audio_analysis);

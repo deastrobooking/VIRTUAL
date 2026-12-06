@@ -5,6 +5,7 @@
 //! HAP packet decoding itself lives in `virtual-hap`; container demux and
 //! timestamped scheduling will be assembled here.
 
+mod audio_decode;
 mod audvis_stream;
 mod capture;
 mod capture_interrupt;
@@ -13,8 +14,10 @@ mod decode_ffmpeg;
 mod demux;
 mod folder;
 mod frame;
+mod frame_reader;
 mod keyframe;
 mod mixer;
+mod movie_export;
 mod probe;
 mod record;
 mod schedule;
@@ -23,6 +26,10 @@ mod thumbnail;
 mod transport;
 mod worker;
 
+pub use audio_decode::{
+    AudioFileDecoder, FileAudioSources, audio_peaks, export_sequence_wav, is_audio_only,
+    probe_media,
+};
 pub use audvis_stream::{AudvisFrame, AudvisStreamReceiver, AudvisStreamStats};
 pub use capture::{
     CAMERA_SCHEME, CameraConfig, CameraDevice, CameraDiscoveryError, CapturePixelFormat,
@@ -40,11 +47,13 @@ pub use folder::{FolderScanRequest, FolderScanResult, FolderScanner, is_supporte
 pub use frame::{
     FrameBufferPool, FrameData, FramePoolStats, RgbaFrame, VideoFrame, VideoFramePayload,
 };
+pub use frame_reader::SourceFrameReader;
 pub use keyframe::{KeyframeIndex, MAX_KEYFRAME_ENTRIES};
 pub use mixer::{
     CrossfadeBus, Deck, DeckId, DeckState, FourDeckMixer, ImportRequest, ImportResult,
     MediaImporter, SubmitError, crossfade_gains,
 };
+pub use movie_export::{MoviePreset, MovieWriter};
 pub use probe::{AlphaMode, DecodePath, MediaHealth, MovieMetadata, ProbeError, probe_movie};
 pub use record::{CameraRecorder, CameraRecordingResult};
 pub use schedule::{

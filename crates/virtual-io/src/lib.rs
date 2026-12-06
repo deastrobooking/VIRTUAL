@@ -1,6 +1,7 @@
 //! Project persistence and future live-control I/O adapters.
 
 mod audio;
+mod audio_out;
 mod midi;
 mod midi_out;
 mod project;
@@ -8,6 +9,7 @@ mod project;
 pub use audio::{
     AudioInput, AudioInputDevice, AudioInputError, AudioInputSnapshot, discover_audio_inputs,
 };
+pub use audio_out::{AudioFill, AudioOutput, open_default_output};
 pub use midi::{
     MidiInputConnection, MidiInputDevice, MidiInputError, MidiInputEvent, MidiInputMessage,
     MidiInputStats, discover_midi_inputs, parse_midi_input, parse_midi_message,

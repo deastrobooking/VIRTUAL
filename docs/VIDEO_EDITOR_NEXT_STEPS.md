@@ -29,11 +29,12 @@ editor; do not make a show depend on an offline rendering job.
   frame-accurate, reverse is stepped, and editing is disabled while armed or
   playing. Current mixer, bus and effects settings affect the live image.
 - [Project persistence](../crates/virtual-io/src/project.rs) currently uses
-  version 9 and migrates older arrangements. The
+  version 10 and migrates older arrangements. The
   [OTIO exporter](../crates/virtual-io/src/sequence_export.rs) writes source
   edits on every video and audio track, not a rendered movie or baked
-  VIRTUAL effects. Session audio is silent; audio-stream detection is not
-  audio decode or validation.
+  VIRTUAL effects. Timeline audio plays through its own
+  [engine](../crates/virtual-app/src/session_audio.rs) when switched on, and
+  a sequence's mix exports as a WAV.
 
 See [editor research](EDITOR_RESEARCH.md) for operator instructions and the
 current interchange contract. Premiere's [feature overview](https://www.adobe.com/products/premiere/features.html)
@@ -167,8 +168,9 @@ and a bin.
 
 Not done: **configurable shortcuts**, **scalable or dockable panels**, and
 nested bins. The exit's "without arming live output" holds for importing,
-auditioning, marking and editing; *seeing the sequence play* still needs the
-timeline armed, because the isolated sequence preview is milestone 4. Armed
+auditioning, marking and editing; the isolated sequence preview from
+milestone 4 now shows the cut at the playhead without arming, though smooth
+playback of the sequence still needs the timeline armed. Armed
 playback of retimed clips outside 25–400% and of reversed clips is stepped
 seeking, not smooth motion.
 
@@ -188,6 +190,44 @@ seeking, not smooth motion.
   explicit project tolerance, verify linked/unlinked undo and test device
   disconnect. Exported audio must match the edit, not merely reference a file.
 
+**Status: implemented in project version 10**, with the gaps listed below.
+
+- *Time.* Sequence frame `f` starts at sample
+  `round(f × denominator × rate / numerator)`; clip starts, ends and source
+  positions all use that conversion, so cuts land on one sample with no gap
+  or overlap ([sequence_audio.rs](../crates/virtual-core/src/sequence_audio.rs)).
+- *Decode.* [audio_decode.rs](../crates/virtual-media/src/audio_decode.rs)
+  reads a file's best audio stream as stereo `f32` at the mix rate by sample
+  position, seeking with a 100 ms run-in. One decoder per sounding clip;
+  decoders for clips more than two seconds away are closed.
+- *Engine.* [session_audio.rs](../crates/virtual-app/src/session_audio.rs)
+  mixes about 200 ms ahead on its own thread into a bounded buffer the device
+  drains. A seek discards buffered audio immediately.
+- *Clock policy.* The output device is master while audio plays (forward,
+  1×); the timeline position is the count of samples consumed. Wall clock
+  otherwise. There is no drift correction because there is nothing to
+  correct: one clock at a time. Decks free-run between cuts as before and
+  re-seek when sound starts and at cuts.
+- *Tolerances measured by tests.* Lossless audio: the exact sample, across
+  ten cuts and a seek, for five seconds through the threaded engine, with the
+  clock equal to samples delivered. Resampled (44.1→48 kHz) and AAC audio:
+  within 4 ms on a ramp fixture. Exported WAV: the exact 16-bit value at each
+  cut and gap edge.
+- *Levels.* Clip and track gain in tenths of a dB, linear fades, mute, solo,
+  hard clip at full scale with an indicator, peak meters.
+- *Device.* Default output device at its own rate; mono, stereo and wider
+  layouts. A device error turns Audio off and returns the timeline to the
+  wall clock. The channel mapping and the engine's behaviour when starved are
+  tested; an actual unplug is not. Opening the real device was checked once
+  by hand with silence on the development Mac.
+
+Not done: sound in the Source monitor; scrub, shuttle, reverse and retimed
+audio (all silent by design, and labelled); choosing an output device or
+compensating its latency; choosing among several audio streams in one file;
+anything but stereo; equal-power fades; a waveform cache on disk (waveforms
+are rescanned each session); and audio in an exported movie, which is
+milestone 4. Nobody has yet listened to it.
+
 ### 4. Deterministic preview and movie export
 
 - Define a sequence render graph that uses the same composition and effect
@@ -206,6 +246,51 @@ seeking, not smooth motion.
   with correct duration and sync. Compare decoded output at cuts and effects
   against known preview frames within documented codec/color tolerances; test
   cancel, unavailable encoder, disk failure and repeatability.
+
+**Status: implemented**, with the limits below.
+
+- *Render graph.* [sequence_render.rs](../crates/virtual-app/src/sequence_render.rs)
+  takes a detached scene (sequence, media, look) and a frame number and
+  returns the picture: each deck's clip is found through the same track
+  routing as live playback, its source frame is read by exact timestamp
+  ([frame_reader.rs](../crates/virtual-media/src/frame_reader.rs)), and the
+  four layers go through the same `FourDeckCompositor` as the live mix, on a
+  private GPU device. Preview and export are the same function, so they
+  cannot disagree.
+- *Determinism.* Effect time is the frame's own time. Nothing carries from
+  one frame to the next but decoder position, and the reader's answer does
+  not depend on what was read before. LFO and audio-reactive modulation,
+  master effects (including feedback and other temporal effects), output
+  mapping, blackout and freeze are not rendered, which is how the temporal
+  questions are settled for now: there is no history to reset or warm up.
+  Live inputs (cameras, streams, generators) are not pool media and cannot
+  be in a sequence.
+- *Job.* One frame at a time on its own thread: at most one decoded frame
+  per deck and one rendered frame in memory, no queues. Progress, cancel,
+  preflight of every clip, explicit errors, and a temporary file renamed on
+  success ([movie_export.rs](../crates/virtual-media/src/movie_export.rs)).
+- *Presets.* FFV1/MKV, H.264/MOV and ProRes 422 HQ/MOV, each with PCM audio,
+  offered only when the linked FFmpeg has the encoder. Availability was
+  checked on the development Mac; **distribution licensing was not
+  reviewed**, which the roadmap asked for before shipping H.264 or ProRes.
+- *Measured.* Lossless export equals the preview on every pixel of every
+  frame of a 45-frame fixture with cuts, a second track, a reversed clip and
+  a double-speed clip; audio lands on the exact sample at the cut and at a
+  sub-range start; duration matches; two exports are byte-identical. H.264
+  and ProRes store BT.709 limited-range values within 3 code values of the
+  ideal on flat colours, checked with the FFmpeg CLI. Cancel, an empty
+  range, a missing folder, an odd size and missing media all fail without
+  leaving a file.
+
+Not done or not verified: a real disk-full failure mid-write (only a
+missing folder is tested); an encoder that is genuinely absent (every
+preset exists on the test machine, so only the message path is covered);
+playback of the exported files in QuickTime, Premiere or Resolve; export
+speed and GPU contention with a running show; and the isolated preview's
+frame rate during playback. The app's decoders convert Y'CbCr to RGB with
+swscale's default matrix regardless of a file's BT.709 tag, live and
+offline alike, so HD sources are slightly off in colour before they reach
+the mixer. That predates this work and export reproduces it faithfully.
 
 ### 5. Effects, transitions and finishing
 
@@ -256,6 +341,15 @@ hold from source frame zero through razor, head trims and slips, with a
 default five-second hold. The Source decoder thread is tested against a
 generated file (forward, backward, cross-keyframe, past the end, unreadable
 file); playback smoothness and the on-screen layout were not measured.
+
+The milestone 4 pass was verified with virtual-media (76, including the
+movie writer against generated files), virtual-app (153, including GPU
+render, export and preview tests that ran on the development Mac's GPU and
+skip themselves where there is none) and strict Clippy.
+
+The milestone 3 pass was verified with virtual-core (105), virtual-io (42
+unit, 9 golden-file), virtual-media (73, including audio decode and WAV
+export against generated files), virtual-app (149) and strict Clippy.
 
 The milestone 2 pass was verified with virtual-core (100), virtual-io (41
 unit, 9 golden-file), virtual-app (143) and strict Clippy. Speed and reverse

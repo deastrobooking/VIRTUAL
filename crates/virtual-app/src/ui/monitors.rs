@@ -270,9 +270,23 @@ pub(super) fn draw_session(ui: &mut egui::Ui, state: &mut UiState) {
             );
         }
         columns[1].group(|ui| {
-            ui.strong("PROGRAM · LIVE COMPOSITION");
+            // Armed, Program is the live mix. Otherwise it is an isolated
+            // render of the sequence at the playhead.
+            let live = state.session_editor.armed;
+            ui.strong(if live {
+                "PROGRAM · LIVE COMPOSITION"
+            } else {
+                "PROGRAM · SEQUENCE PREVIEW"
+            });
             let size = egui::vec2(ui.available_width(), 145.0);
-            if let Some(texture) = state.program_texture {
+            let preview = state.sequence_preview.texture.as_ref().filter(|_| !live);
+            if let Some(texture) = preview {
+                ui.add(
+                    egui::Image::new((texture.id(), texture.size_vec2()))
+                        .fit_to_exact_size(size)
+                        .maintain_aspect_ratio(true),
+                );
+            } else if let Some(texture) = state.program_texture.filter(|_| live) {
                 let aspect =
                     state.composition_extent[0] as f32 / state.composition_extent[1].max(1) as f32;
                 ui.add(
@@ -285,7 +299,14 @@ pub(super) fn draw_session(ui: &mut egui::Ui, state: &mut UiState) {
                 ui.painter().rect_filled(rect, 0.0, egui::Color32::BLACK);
             }
             ui.monospace(state.sequence.timecode(state.session_editor.frame));
-            ui.small("Live composition · arm the timeline to audition the sequence");
+            if live {
+                ui.small("Live composition · the timeline is driving the decks");
+            } else {
+                if let Some(error) = &state.sequence_preview.error {
+                    ui.colored_label(state.theme.palette().warning, error);
+                }
+                ui.small("Isolated render of the playhead frame · live decks untouched · current mixer look, without master effects or modulation");
+            }
         });
     });
 }

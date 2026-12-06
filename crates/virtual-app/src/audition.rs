@@ -12,18 +12,12 @@ use std::sync::{Arc, Condvar, Mutex, PoisonError};
 use std::time::Instant;
 
 use virtual_core::MediaTime;
-use virtual_media::{
-    DecodedRgbaFrame, FfmpegVideoDecoder, MovieMetadata, RgbaFrame, scale_rgba_to_fit,
-};
+use virtual_media::{MovieMetadata, RgbaFrame, SourceFrameReader, scale_rgba_to_fit};
 
 use crate::pool::PoolAsset;
 
 /// Preview frames are scaled down off the UI thread; the monitor is small.
 pub(crate) const PREVIEW_EXTENT: [u32; 2] = [640, 360];
-/// Stepping forward further than this reopens at a keyframe instead of decoding through.
-const FORWARD_SECONDS: f64 = 2.0;
-/// Slack when matching a requested time against decoded timestamps.
-const TOLERANCE: f64 = 0.001;
 
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct AuditionRequest {
@@ -52,59 +46,11 @@ pub(crate) struct AuditionWorker {
     results: Receiver<AuditionFrame>,
 }
 
-struct Open {
-    path: PathBuf,
-    decoder: FfmpegVideoDecoder,
-    /// The frame on screen, and the one after it once it has been decoded.
-    held: Option<DecodedRgbaFrame>,
-    ahead: Option<DecodedRgbaFrame>,
-}
-
 /// Decode the last frame that starts at or before the requested time.
-fn serve(open: &mut Option<Open>, request: &AuditionRequest) -> Result<RgbaFrame, String> {
-    let time = request.time.as_seconds();
-    let reuse = open.as_ref().is_some_and(|open| {
-        open.path == request.path
-            && open.held.as_ref().is_some_and(|held| {
-                let pts = held.pts.as_seconds();
-                pts <= time + TOLERANCE && time - pts <= FORWARD_SECONDS
-            })
-    });
-    if !reuse {
-        // Close the previous file before opening another (or the same one).
-        *open = None;
-        let decoder = FfmpegVideoDecoder::open_for_preview(&request.path, Some(request.seek_to))
-            .map_err(|error| error.to_string())?;
-        *open = Some(Open {
-            path: request.path.clone(),
-            decoder,
-            held: None,
-            ahead: None,
-        });
-    }
-    let open = open.as_mut().expect("decoder was opened above");
-    loop {
-        if open.ahead.is_none() {
-            open.ahead = open
-                .decoder
-                .next_frame()
-                .map_err(|error| error.to_string())?;
-        }
-        match &open.ahead {
-            Some(ahead) if ahead.pts.as_seconds() <= time + TOLERANCE => {
-                open.held = open.ahead.take();
-            }
-            // Either the next frame is later than the request or the file ended.
-            _ => break,
-        }
-    }
-    // A source whose first frame is later than the request shows that frame.
-    let frame = open
-        .held
-        .as_ref()
-        .or(open.ahead.as_ref())
-        .ok_or("The source has no frame at this position")?;
-    Ok(scale_rgba_to_fit(&frame.pixels, PREVIEW_EXTENT))
+fn serve(reader: &mut SourceFrameReader, request: &AuditionRequest) -> Result<RgbaFrame, String> {
+    reader
+        .frame_at(&request.path, request.time, request.seek_to)
+        .map(|frame| scale_rgba_to_fit(&frame.pixels, PREVIEW_EXTENT))
 }
 
 impl AuditionWorker {
@@ -115,7 +61,7 @@ impl AuditionWorker {
         std::thread::Builder::new()
             .name("virtual-source-audition".to_owned())
             .spawn(move || {
-                let mut open = None;
+                let mut reader = SourceFrameReader::default();
                 loop {
                     let request = {
                         let (lock, wake) = &*shared;
@@ -130,9 +76,9 @@ impl AuditionWorker {
                             slot = wake.wait(slot).unwrap_or_else(PoisonError::into_inner);
                         }
                     };
-                    let result = serve(&mut open, &request);
+                    let result = serve(&mut reader, &request);
                     if result.is_err() {
-                        open = None;
+                        reader.close();
                     }
                     let frame = AuditionFrame {
                         token: request.token,
@@ -219,10 +165,11 @@ impl Default for SourceAudition {
 impl SourceAudition {
     /// Media that can be auditioned: probed, readable moving pictures.
     pub fn playable(asset: &PoolAsset) -> Option<&MovieMetadata> {
-        asset
-            .movie
-            .as_ref()
-            .filter(|movie| asset.problem().is_none() && !virtual_media::is_single_image(movie))
+        asset.movie.as_ref().filter(|movie| {
+            asset.problem().is_none()
+                && !virtual_media::is_single_image(movie)
+                && !virtual_media::is_audio_only(movie)
+        })
     }
 
     /// Follow the selected asset. A different asset or file starts at its In.

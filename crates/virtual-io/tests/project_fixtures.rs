@@ -416,11 +416,27 @@ fn v8_golden_project_routes_tracks_and_turns_linked_audio_into_audio_clips() {
 }
 
 #[test]
-fn v9_golden_project_round_trips_sequences_rates_routing_and_links() {
+fn v9_golden_project_loads_with_unity_audio_and_v10_round_trips() {
     let raw: serde_json::Value =
         serde_json::from_str(include_str!("fixtures/project-v9.virtual")).unwrap();
     assert_eq!(raw["version"], 9);
+    assert!(raw["sequence"]["clips"][0].get("gain_cb").is_none());
     let project = load_project(fixture_path("tests/fixtures/project-v9.virtual")).unwrap();
+    assert_eq!(project.version, PROJECT_VERSION);
+    // Audio fields added in version 10 read as unity gain, no fades, no solo.
+    assert!(
+        project
+            .sequences()
+            .flat_map(|sequence| &sequence.clips)
+            .all(|clip| clip.gain_cb == 0 && clip.fade_in == 0 && clip.fade_out == 0)
+    );
+    assert!(
+        project
+            .sequence
+            .audio_tracks
+            .iter()
+            .all(|t| !t.solo && t.gain_cb == 0)
+    );
     // The active sequence is the second of two in bin order.
     assert_eq!(
         (project.other_sequences.len(), project.active_sequence),
@@ -459,9 +475,26 @@ fn v9_golden_project_round_trips_sequences_rates_routing_and_links() {
     assert_eq!(project.media[0].bin, "");
     assert_eq!(project.other_sequences[0].name, "Planned show");
     assert_eq!(project.other_sequences[0].fps_denominator, 1);
-    // Nothing is lost or rewritten by a load and save.
+    // The current version keeps gain, fades, solo and track gain, and a
+    // load and save rewrites nothing.
+    let raw: serde_json::Value =
+        serde_json::from_str(include_str!("fixtures/project-v10.virtual")).unwrap();
+    assert_eq!(raw["version"], 10);
+    let project = load_project(fixture_path("tests/fixtures/project-v10.virtual")).unwrap();
+    let sound = project
+        .sequence
+        .clips
+        .iter()
+        .find(|clip| virtual_core::sequence::is_audio(clip.track))
+        .unwrap();
+    assert_eq!(
+        (sound.gain_cb, sound.fade_in, sound.fade_out),
+        (-45, 12, 24)
+    );
+    assert!(project.sequence.audio_tracks[1].solo);
+    assert_eq!(project.sequence.audio_tracks[1].gain_cb, 30);
     let path = std::env::temp_dir().join(format!(
-        "virtual-v9-{}.virtual",
+        "virtual-v10-{}.virtual",
         virtual_io::new_project_id()
     ));
     save_project_atomic(&path, &project).unwrap();

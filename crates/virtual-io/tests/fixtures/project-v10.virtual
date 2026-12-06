@@ -1,0 +1,1960 @@
+{
+  "format": "virtual-project",
+  "version": 10,
+  "project_id": "33333333333333333333333333333333",
+  "takes": [
+    {
+      "take_id": "44444444444444444444444444444444",
+      "name": "V6 package take",
+      "journal_file": "session-v6-package.jsonl",
+      "created_unix_ms": 1785614400000
+    }
+  ],
+  "graph": {
+    "revision": 7,
+    "nodes": [
+      {
+        "id": 1,
+        "kind": "virtual.deck_source",
+        "contract_version": 1,
+        "label": "Deck A source",
+        "parameters": {
+          "deck_index": {
+            "type": "integer",
+            "value": 0
+          }
+        }
+      },
+      {
+        "id": 2,
+        "kind": "virtual.deck_effects",
+        "contract_version": 1,
+        "label": "Deck A effects",
+        "parameters": {}
+      },
+      {
+        "id": 3,
+        "kind": "virtual.deck_source",
+        "contract_version": 1,
+        "label": "Deck B source",
+        "parameters": {
+          "deck_index": {
+            "type": "integer",
+            "value": 1
+          }
+        }
+      },
+      {
+        "id": 4,
+        "kind": "virtual.deck_effects",
+        "contract_version": 1,
+        "label": "Deck B effects",
+        "parameters": {}
+      },
+      {
+        "id": 5,
+        "kind": "virtual.deck_source",
+        "contract_version": 1,
+        "label": "Deck C source",
+        "parameters": {
+          "deck_index": {
+            "type": "integer",
+            "value": 2
+          }
+        }
+      },
+      {
+        "id": 6,
+        "kind": "virtual.deck_effects",
+        "contract_version": 1,
+        "label": "Deck C effects",
+        "parameters": {}
+      },
+      {
+        "id": 7,
+        "kind": "virtual.deck_source",
+        "contract_version": 1,
+        "label": "Deck D source",
+        "parameters": {
+          "deck_index": {
+            "type": "integer",
+            "value": 3
+          }
+        }
+      },
+      {
+        "id": 8,
+        "kind": "virtual.deck_effects",
+        "contract_version": 1,
+        "label": "Deck D effects",
+        "parameters": {}
+      },
+      {
+        "id": 20,
+        "kind": "virtual.four_deck_mixer",
+        "contract_version": 1,
+        "label": "Four-deck mixer",
+        "parameters": {}
+      },
+      {
+        "id": 21,
+        "kind": "virtual.master_effects",
+        "contract_version": 1,
+        "label": "Master effects",
+        "parameters": {}
+      },
+      {
+        "id": 22,
+        "kind": "virtual.program_output",
+        "contract_version": 1,
+        "label": "Program output",
+        "parameters": {}
+      }
+    ],
+    "edges": [
+      {
+        "from": {
+          "node": 1,
+          "port": "video"
+        },
+        "to": {
+          "node": 2,
+          "port": "video"
+        }
+      },
+      {
+        "from": {
+          "node": 2,
+          "port": "video"
+        },
+        "to": {
+          "node": 20,
+          "port": "deck_a"
+        }
+      },
+      {
+        "from": {
+          "node": 3,
+          "port": "video"
+        },
+        "to": {
+          "node": 4,
+          "port": "video"
+        }
+      },
+      {
+        "from": {
+          "node": 4,
+          "port": "video"
+        },
+        "to": {
+          "node": 20,
+          "port": "deck_b"
+        }
+      },
+      {
+        "from": {
+          "node": 5,
+          "port": "video"
+        },
+        "to": {
+          "node": 6,
+          "port": "video"
+        }
+      },
+      {
+        "from": {
+          "node": 6,
+          "port": "video"
+        },
+        "to": {
+          "node": 20,
+          "port": "deck_c"
+        }
+      },
+      {
+        "from": {
+          "node": 7,
+          "port": "video"
+        },
+        "to": {
+          "node": 8,
+          "port": "video"
+        }
+      },
+      {
+        "from": {
+          "node": 8,
+          "port": "video"
+        },
+        "to": {
+          "node": 20,
+          "port": "deck_d"
+        }
+      },
+      {
+        "from": {
+          "node": 20,
+          "port": "program"
+        },
+        "to": {
+          "node": 21,
+          "port": "video"
+        }
+      },
+      {
+        "from": {
+          "node": 21,
+          "port": "video"
+        },
+        "to": {
+          "node": 22,
+          "port": "video"
+        }
+      }
+    ]
+  },
+  "random_seeds": {
+    "particles": 42,
+    "show.primary": 8675309
+  },
+  "sequence": {
+    "name": "Broadcast cut",
+    "fps": 30,
+    "fps_denominator": 1001,
+    "clips": [
+      {
+        "id": 1,
+        "track": 0,
+        "asset": 1,
+        "name": "Opening",
+        "start": 0,
+        "duration": 120,
+        "source_in": 24,
+        "link": 0,
+        "enabled": true,
+        "speed": 100,
+        "gain_cb": 0,
+        "fade_in": 0,
+        "fade_out": 0
+      },
+      {
+        "id": 2,
+        "track": 3,
+        "asset": 1,
+        "name": "Title",
+        "start": 0,
+        "duration": 45,
+        "source_in": 24,
+        "link": 0,
+        "enabled": true,
+        "speed": 100,
+        "gain_cb": 0,
+        "fade_in": 0,
+        "fade_out": 0
+      },
+      {
+        "id": 3,
+        "track": 1,
+        "asset": 2,
+        "name": "Interview",
+        "start": 120,
+        "duration": 90,
+        "source_in": 24,
+        "link": 1,
+        "enabled": true,
+        "speed": 100,
+        "gain_cb": 0,
+        "fade_in": 0,
+        "fade_out": 0
+      },
+      {
+        "id": 4,
+        "track": 129,
+        "asset": 2,
+        "name": "Interview",
+        "start": 120,
+        "duration": 114,
+        "source_in": 24,
+        "link": 1,
+        "enabled": true,
+        "speed": 100,
+        "gain_cb": -45,
+        "fade_in": 12,
+        "fade_out": 24
+      },
+      {
+        "id": 5,
+        "track": 4,
+        "asset": 2,
+        "name": "Cutaway",
+        "start": 150,
+        "duration": 30,
+        "source_in": 24,
+        "link": 0,
+        "enabled": true,
+        "speed": -50,
+        "gain_cb": 0,
+        "fade_in": 0,
+        "fade_out": 0
+      }
+    ],
+    "markers": [
+      {
+        "frame": 120,
+        "name": "Interview",
+        "duration": 90,
+        "color": 4
+      }
+    ],
+    "tracks": [
+      {
+        "deck": 0,
+        "locked": false,
+        "muted": false,
+        "gain_cb": 0,
+        "solo": false
+      },
+      {
+        "deck": 1,
+        "locked": false,
+        "muted": false,
+        "gain_cb": 0,
+        "solo": false
+      },
+      {
+        "deck": 2,
+        "locked": false,
+        "muted": false,
+        "gain_cb": 0,
+        "solo": false
+      },
+      {
+        "deck": 0,
+        "locked": false,
+        "muted": false,
+        "gain_cb": 0,
+        "solo": false
+      },
+      {
+        "deck": null,
+        "locked": false,
+        "muted": false,
+        "gain_cb": 0,
+        "solo": false
+      }
+    ],
+    "audio_tracks": [
+      {
+        "deck": null,
+        "locked": false,
+        "muted": false,
+        "gain_cb": 0,
+        "solo": false
+      },
+      {
+        "deck": null,
+        "locked": false,
+        "muted": false,
+        "gain_cb": 30,
+        "solo": true
+      }
+    ],
+    "mark_in": 1800,
+    "mark_out": null
+  },
+  "other_sequences": [
+    {
+      "name": "Planned show",
+      "fps": 30,
+      "fps_denominator": 1,
+      "clips": [
+        {
+          "id": 1,
+          "track": 0,
+          "asset": 1,
+          "name": "Opening",
+          "start": 30,
+          "duration": 90,
+          "source_in": 15,
+          "link": 0,
+          "enabled": true,
+          "speed": 100,
+          "gain_cb": 0,
+          "fade_in": 0,
+          "fade_out": 0
+        },
+        {
+          "id": 2,
+          "track": 2,
+          "asset": 2,
+          "name": "Interview",
+          "start": 120,
+          "duration": 90,
+          "source_in": 45,
+          "link": 1,
+          "enabled": false,
+          "speed": 100,
+          "gain_cb": 0,
+          "fade_in": 0,
+          "fade_out": 0
+        },
+        {
+          "id": 3,
+          "track": 130,
+          "asset": 2,
+          "name": "Interview",
+          "start": 120,
+          "duration": 90,
+          "source_in": 45,
+          "link": 1,
+          "enabled": false,
+          "speed": 100,
+          "gain_cb": 0,
+          "fade_in": 0,
+          "fade_out": 0
+        }
+      ],
+      "markers": [
+        {
+          "frame": 30,
+          "name": "Opening cue",
+          "duration": 0,
+          "color": 0
+        }
+      ],
+      "tracks": [
+        {
+          "deck": 0,
+          "locked": false,
+          "muted": false,
+          "gain_cb": 0,
+          "solo": false
+        },
+        {
+          "deck": 1,
+          "locked": true,
+          "muted": false,
+          "gain_cb": 0,
+          "solo": false
+        },
+        {
+          "deck": 2,
+          "locked": false,
+          "muted": false,
+          "gain_cb": 0,
+          "solo": false
+        },
+        {
+          "deck": 3,
+          "locked": false,
+          "muted": true,
+          "gain_cb": 0,
+          "solo": false
+        }
+      ],
+      "audio_tracks": [
+        {
+          "deck": null,
+          "locked": false,
+          "muted": false,
+          "gain_cb": 0,
+          "solo": false
+        },
+        {
+          "deck": null,
+          "locked": false,
+          "muted": false,
+          "gain_cb": 0,
+          "solo": false
+        },
+        {
+          "deck": null,
+          "locked": false,
+          "muted": false,
+          "gain_cb": 0,
+          "solo": false
+        },
+        {
+          "deck": null,
+          "locked": false,
+          "muted": false,
+          "gain_cb": 0,
+          "solo": false
+        }
+      ],
+      "mark_in": 30,
+      "mark_out": 200
+    }
+  ],
+  "active_sequence": 1,
+  "media": [
+    {
+      "id": 1,
+      "name": "v6-a.mov",
+      "path": "media/v6-a.mov",
+      "mark_in": 0.0,
+      "mark_out": null,
+      "bin": ""
+    },
+    {
+      "id": 2,
+      "name": "interview.mov",
+      "path": "media/interview.mov",
+      "mark_in": 1.5,
+      "mark_out": 6.0,
+      "bin": "Interviews"
+    }
+  ],
+  "settings": {
+    "bpm": 128.0,
+    "quantization": "bar",
+    "crossfader": 0.5,
+    "equal_power": true,
+    "master_opacity": 1.0,
+    "output": {
+      "enabled": true,
+      "fullscreen": false,
+      "display_id": "stage-primary",
+      "test_card": false,
+      "identify": false,
+      "composition_extent": [
+        1920,
+        1080
+      ],
+      "projection": {
+        "enabled": false,
+        "corners": [
+          [
+            0.0,
+            0.0
+          ],
+          [
+            1.0,
+            0.0
+          ],
+          [
+            1.0,
+            1.0
+          ],
+          [
+            0.0,
+            1.0
+          ]
+        ],
+        "source": [
+          0.0,
+          0.0,
+          1.0,
+          1.0
+        ],
+        "masks": [
+          [
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          [
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          [
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          [
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ]
+        ]
+      },
+      "ndi": {
+        "enabled": false,
+        "name": "VIRTUAL Program"
+      }
+    },
+    "audio_analysis": {
+      "gain": 1.0,
+      "noise_floor": 0.01,
+      "attack_ms": 20.0,
+      "release_ms": 180.0,
+      "transient_sensitivity": 2.0,
+      "normalization": false,
+      "normalization_target": 0.5,
+      "normalization_speed_ms": 1000.0,
+      "band_gains_db": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "spectrum_decibels": true,
+      "spectrum_range_db": 60.0
+    },
+    "audio_input": {
+      "device": "",
+      "channel": null
+    },
+    "master_effects": {
+      "slots": [
+        {
+          "kind": "none",
+          "bypassed": false,
+          "mix": 1.0,
+          "amount": 8.0,
+          "feedback": 0.85,
+          "package_id": "",
+          "parameters": []
+        },
+        {
+          "kind": "none",
+          "bypassed": false,
+          "mix": 1.0,
+          "amount": 8.0,
+          "feedback": 0.85,
+          "package_id": "",
+          "parameters": []
+        }
+      ]
+    },
+    "master_modulation": {
+      "lfos": [
+        {
+          "enabled": false,
+          "waveform": "sine",
+          "rate_hz": 0.25,
+          "tempo_sync": false,
+          "beats_per_cycle": 1.0,
+          "depth": 0.5,
+          "phase": 0.0,
+          "offset": 0.0,
+          "unipolar": false,
+          "invert": false
+        },
+        {
+          "enabled": false,
+          "waveform": "sine",
+          "rate_hz": 0.25,
+          "tempo_sync": false,
+          "beats_per_cycle": 1.0,
+          "depth": 0.5,
+          "phase": 0.0,
+          "offset": 0.0,
+          "unipolar": false,
+          "invert": false
+        },
+        {
+          "enabled": false,
+          "waveform": "sine",
+          "rate_hz": 0.25,
+          "tempo_sync": false,
+          "beats_per_cycle": 1.0,
+          "depth": 0.5,
+          "phase": 0.0,
+          "offset": 0.0,
+          "unipolar": false,
+          "invert": false
+        }
+      ],
+      "routes": [
+        {
+          "enabled": false,
+          "source": 0,
+          "target_slot": 0,
+          "parameter_key": 0,
+          "amount": 0.5
+        },
+        {
+          "enabled": false,
+          "source": 0,
+          "target_slot": 0,
+          "parameter_key": 0,
+          "amount": 0.5
+        },
+        {
+          "enabled": false,
+          "source": 0,
+          "target_slot": 0,
+          "parameter_key": 0,
+          "amount": 0.5
+        },
+        {
+          "enabled": false,
+          "source": 0,
+          "target_slot": 0,
+          "parameter_key": 0,
+          "amount": 0.5
+        },
+        {
+          "enabled": false,
+          "source": 0,
+          "target_slot": 0,
+          "parameter_key": 0,
+          "amount": 0.5
+        },
+        {
+          "enabled": false,
+          "source": 0,
+          "target_slot": 0,
+          "parameter_key": 0,
+          "amount": 0.5
+        },
+        {
+          "enabled": false,
+          "source": 0,
+          "target_slot": 0,
+          "parameter_key": 0,
+          "amount": 0.5
+        },
+        {
+          "enabled": false,
+          "source": 0,
+          "target_slot": 0,
+          "parameter_key": 0,
+          "amount": 0.5
+        }
+      ]
+    },
+    "theme": {
+      "preset": "ultraviolet",
+      "accent": [
+        255,
+        64,
+        180
+      ],
+      "density": "cozy",
+      "deck_layout": "auto",
+      "appearance": {
+        "colors": {},
+        "element_outline": 1.25,
+        "text_outline": 0.5,
+        "text_scale": 1.0,
+        "corner_radius": 6
+      }
+    },
+    "midi_devices": [
+      "v6-performance-controller"
+    ],
+    "midi_clock": {
+      "source": "midi_input",
+      "input_device": "v6-clock-in",
+      "output_device": "v6-clock-out",
+      "send": true
+    },
+    "layer_order": [
+      0,
+      1,
+      2,
+      3
+    ],
+    "pinned_deck": null
+  },
+  "decks": [
+    {
+      "clips": [
+        "media/v6-a.mov",
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      "clip_playback": [
+        {
+          "in_point": 0.0,
+          "out_point": null,
+          "launch_mode": "restart",
+          "beat_duration": null
+        },
+        {
+          "in_point": 0.0,
+          "out_point": null,
+          "launch_mode": "restart",
+          "beat_duration": null
+        },
+        {
+          "in_point": 0.0,
+          "out_point": null,
+          "launch_mode": "restart",
+          "beat_duration": null
+        },
+        {
+          "in_point": 0.0,
+          "out_point": null,
+          "launch_mode": "restart",
+          "beat_duration": null
+        },
+        {
+          "in_point": 0.0,
+          "out_point": null,
+          "launch_mode": "restart",
+          "beat_duration": null
+        },
+        {
+          "in_point": 0.0,
+          "out_point": null,
+          "launch_mode": "restart",
+          "beat_duration": null
+        },
+        {
+          "in_point": 0.0,
+          "out_point": null,
+          "launch_mode": "restart",
+          "beat_duration": null
+        },
+        {
+          "in_point": 0.0,
+          "out_point": null,
+          "launch_mode": "restart",
+          "beat_duration": null
+        }
+      ],
+      "selected_slot": 0,
+      "active_slot": 0,
+      "level": 1.0,
+      "bus": "left",
+      "solo": false,
+      "bypassed": false,
+      "transport": {
+        "playing": true,
+        "frozen": false,
+        "end_mode": "loop",
+        "speed": 1.0,
+        "position": 0.0
+      },
+      "transform": {
+        "position": [
+          0.0,
+          0.0
+        ],
+        "scale": 1.0,
+        "rotation": 0.0,
+        "flip_horizontal": false,
+        "flip_vertical": false,
+        "crop": [
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "source_mode": "stretch"
+      },
+      "blend_mode": "normal",
+      "effects": {
+        "slots": [
+          {
+            "group": "geometry",
+            "bypassed": false,
+            "mix": 1.0
+          },
+          {
+            "group": "color",
+            "bypassed": false,
+            "mix": 1.0
+          },
+          {
+            "group": "stylize",
+            "bypassed": false,
+            "mix": 1.0
+          }
+        ],
+        "contrast": 1.0,
+        "saturation": 1.0,
+        "hue": 0.0,
+        "black_level": 0.0,
+        "white_level": 1.0,
+        "gamma": 1.0,
+        "pixelate": 0.0,
+        "luma_key": 0.0,
+        "neon": 0.0,
+        "fractal": 0.0,
+        "spiral_fold": 0.0,
+        "kali_fold": 0.0,
+        "koch_fold": 0.0,
+        "jitter": 0.0,
+        "wave_distort": 0.0,
+        "vortex_distort": 0.0,
+        "block_jitter": 0.0,
+        "rgb_jitter": 0.0,
+        "julia_fold": 0.0,
+        "polynomial_fold": 0.0,
+        "find_edges": 0.0,
+        "bit_reduction": 0.0,
+        "blacklight": 0.0,
+        "bloom": 0.4,
+        "bloom_threshold": 0.7,
+        "bloom_radius": 0.3,
+        "bloom_chroma": 0.2,
+        "mirror": false
+      },
+      "package": {
+        "bypassed": false,
+        "mix": 0.75,
+        "package_id": "chromatic-split",
+        "parameters": [
+          {
+            "id": "amount",
+            "value": 0.025
+          }
+        ],
+        "modulation": [
+          {
+            "enabled": true,
+            "source": 3,
+            "parameter_key": 724545175630330597,
+            "amount": -0.35
+          },
+          {
+            "enabled": false,
+            "source": 0,
+            "parameter_key": 0,
+            "amount": 0.5
+          },
+          {
+            "enabled": false,
+            "source": 0,
+            "parameter_key": 0,
+            "amount": 0.5
+          },
+          {
+            "enabled": false,
+            "source": 0,
+            "parameter_key": 0,
+            "amount": 0.5
+          },
+          {
+            "enabled": false,
+            "source": 0,
+            "parameter_key": 0,
+            "amount": 0.5
+          },
+          {
+            "enabled": false,
+            "source": 0,
+            "parameter_key": 0,
+            "amount": 0.5
+          },
+          {
+            "enabled": false,
+            "source": 0,
+            "parameter_key": 0,
+            "amount": 0.5
+          },
+          {
+            "enabled": false,
+            "source": 0,
+            "parameter_key": 0,
+            "amount": 0.5
+          }
+        ]
+      },
+      "lfos": [
+        {
+          "enabled": false,
+          "direct_enabled": true,
+          "target": "hue",
+          "waveform": "sine",
+          "rate_hz": 0.25,
+          "tempo_sync": false,
+          "beats_per_cycle": 1.0,
+          "depth": 0.5,
+          "phase": 0.0,
+          "offset": 0.0,
+          "unipolar": false,
+          "invert": false
+        },
+        {
+          "enabled": false,
+          "direct_enabled": true,
+          "target": "hue",
+          "waveform": "sine",
+          "rate_hz": 0.25,
+          "tempo_sync": false,
+          "beats_per_cycle": 1.0,
+          "depth": 0.5,
+          "phase": 0.0,
+          "offset": 0.0,
+          "unipolar": false,
+          "invert": false
+        },
+        {
+          "enabled": false,
+          "direct_enabled": true,
+          "target": "hue",
+          "waveform": "sine",
+          "rate_hz": 0.25,
+          "tempo_sync": false,
+          "beats_per_cycle": 1.0,
+          "depth": 0.5,
+          "phase": 0.0,
+          "offset": 0.0,
+          "unipolar": false,
+          "invert": false
+        }
+      ],
+      "mod_routes": [
+        {
+          "enabled": false,
+          "source": 0,
+          "target": "hue",
+          "amount": 0.5
+        },
+        {
+          "enabled": false,
+          "source": 0,
+          "target": "hue",
+          "amount": 0.5
+        },
+        {
+          "enabled": false,
+          "source": 0,
+          "target": "hue",
+          "amount": 0.5
+        },
+        {
+          "enabled": false,
+          "source": 0,
+          "target": "hue",
+          "amount": 0.5
+        },
+        {
+          "enabled": false,
+          "source": 0,
+          "target": "hue",
+          "amount": 0.5
+        },
+        {
+          "enabled": false,
+          "source": 0,
+          "target": "hue",
+          "amount": 0.5
+        },
+        {
+          "enabled": false,
+          "source": 0,
+          "target": "hue",
+          "amount": 0.5
+        },
+        {
+          "enabled": false,
+          "source": 0,
+          "target": "hue",
+          "amount": 0.5
+        }
+      ],
+      "camera": null
+    },
+    {
+      "clips": [
+        null,
+        "media/v6-b.mov",
+        null,
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      "clip_playback": [
+        {
+          "in_point": 0.0,
+          "out_point": null,
+          "launch_mode": "restart",
+          "beat_duration": null
+        },
+        {
+          "in_point": 0.0,
+          "out_point": null,
+          "launch_mode": "restart",
+          "beat_duration": null
+        },
+        {
+          "in_point": 0.0,
+          "out_point": null,
+          "launch_mode": "restart",
+          "beat_duration": null
+        },
+        {
+          "in_point": 0.0,
+          "out_point": null,
+          "launch_mode": "restart",
+          "beat_duration": null
+        },
+        {
+          "in_point": 0.0,
+          "out_point": null,
+          "launch_mode": "restart",
+          "beat_duration": null
+        },
+        {
+          "in_point": 0.0,
+          "out_point": null,
+          "launch_mode": "restart",
+          "beat_duration": null
+        },
+        {
+          "in_point": 0.0,
+          "out_point": null,
+          "launch_mode": "restart",
+          "beat_duration": null
+        },
+        {
+          "in_point": 0.0,
+          "out_point": null,
+          "launch_mode": "restart",
+          "beat_duration": null
+        }
+      ],
+      "selected_slot": 1,
+      "active_slot": 1,
+      "level": 0.9,
+      "bus": "right",
+      "solo": false,
+      "bypassed": false,
+      "transport": {
+        "playing": true,
+        "frozen": false,
+        "end_mode": "loop",
+        "speed": 1.0,
+        "position": 1.0
+      },
+      "transform": {
+        "position": [
+          0.0,
+          0.0
+        ],
+        "scale": 1.0,
+        "rotation": 0.0,
+        "flip_horizontal": false,
+        "flip_vertical": false,
+        "crop": [
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "source_mode": "stretch"
+      },
+      "blend_mode": "normal",
+      "effects": {
+        "slots": [
+          {
+            "group": "geometry",
+            "bypassed": false,
+            "mix": 1.0
+          },
+          {
+            "group": "color",
+            "bypassed": false,
+            "mix": 1.0
+          },
+          {
+            "group": "stylize",
+            "bypassed": false,
+            "mix": 1.0
+          }
+        ],
+        "contrast": 1.0,
+        "saturation": 1.0,
+        "hue": 0.0,
+        "black_level": 0.0,
+        "white_level": 1.0,
+        "gamma": 1.0,
+        "pixelate": 0.0,
+        "luma_key": 0.0,
+        "neon": 0.0,
+        "fractal": 0.0,
+        "spiral_fold": 0.0,
+        "kali_fold": 0.0,
+        "koch_fold": 0.0,
+        "jitter": 0.0,
+        "wave_distort": 0.0,
+        "vortex_distort": 0.0,
+        "block_jitter": 0.0,
+        "rgb_jitter": 0.0,
+        "julia_fold": 0.0,
+        "polynomial_fold": 0.0,
+        "find_edges": 0.0,
+        "bit_reduction": 0.0,
+        "blacklight": 0.0,
+        "bloom": 0.0,
+        "bloom_threshold": 0.65,
+        "bloom_radius": 0.35,
+        "bloom_chroma": 0.0,
+        "mirror": false
+      },
+      "package": {
+        "bypassed": false,
+        "mix": 1.0,
+        "package_id": "",
+        "parameters": [],
+        "modulation": [
+          {
+            "enabled": false,
+            "source": 0,
+            "parameter_key": 0,
+            "amount": 0.5
+          },
+          {
+            "enabled": false,
+            "source": 0,
+            "parameter_key": 0,
+            "amount": 0.5
+          },
+          {
+            "enabled": false,
+            "source": 0,
+            "parameter_key": 0,
+            "amount": 0.5
+          },
+          {
+            "enabled": false,
+            "source": 0,
+            "parameter_key": 0,
+            "amount": 0.5
+          },
+          {
+            "enabled": false,
+            "source": 0,
+            "parameter_key": 0,
+            "amount": 0.5
+          },
+          {
+            "enabled": false,
+            "source": 0,
+            "parameter_key": 0,
+            "amount": 0.5
+          },
+          {
+            "enabled": false,
+            "source": 0,
+            "parameter_key": 0,
+            "amount": 0.5
+          },
+          {
+            "enabled": false,
+            "source": 0,
+            "parameter_key": 0,
+            "amount": 0.5
+          }
+        ]
+      },
+      "lfos": [
+        {
+          "enabled": false,
+          "direct_enabled": true,
+          "target": "hue",
+          "waveform": "sine",
+          "rate_hz": 0.25,
+          "tempo_sync": false,
+          "beats_per_cycle": 1.0,
+          "depth": 0.5,
+          "phase": 0.0,
+          "offset": 0.0,
+          "unipolar": false,
+          "invert": false
+        },
+        {
+          "enabled": false,
+          "direct_enabled": true,
+          "target": "hue",
+          "waveform": "sine",
+          "rate_hz": 0.25,
+          "tempo_sync": false,
+          "beats_per_cycle": 1.0,
+          "depth": 0.5,
+          "phase": 0.0,
+          "offset": 0.0,
+          "unipolar": false,
+          "invert": false
+        },
+        {
+          "enabled": false,
+          "direct_enabled": true,
+          "target": "hue",
+          "waveform": "sine",
+          "rate_hz": 0.25,
+          "tempo_sync": false,
+          "beats_per_cycle": 1.0,
+          "depth": 0.5,
+          "phase": 0.0,
+          "offset": 0.0,
+          "unipolar": false,
+          "invert": false
+        }
+      ],
+      "mod_routes": [
+        {
+          "enabled": false,
+          "source": 0,
+          "target": "hue",
+          "amount": 0.5
+        },
+        {
+          "enabled": false,
+          "source": 0,
+          "target": "hue",
+          "amount": 0.5
+        },
+        {
+          "enabled": false,
+          "source": 0,
+          "target": "hue",
+          "amount": 0.5
+        },
+        {
+          "enabled": false,
+          "source": 0,
+          "target": "hue",
+          "amount": 0.5
+        },
+        {
+          "enabled": false,
+          "source": 0,
+          "target": "hue",
+          "amount": 0.5
+        },
+        {
+          "enabled": false,
+          "source": 0,
+          "target": "hue",
+          "amount": 0.5
+        },
+        {
+          "enabled": false,
+          "source": 0,
+          "target": "hue",
+          "amount": 0.5
+        },
+        {
+          "enabled": false,
+          "source": 0,
+          "target": "hue",
+          "amount": 0.5
+        }
+      ],
+      "camera": null
+    },
+    {
+      "clips": [
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      "clip_playback": [
+        {
+          "in_point": 0.0,
+          "out_point": null,
+          "launch_mode": "restart",
+          "beat_duration": null
+        },
+        {
+          "in_point": 0.0,
+          "out_point": null,
+          "launch_mode": "restart",
+          "beat_duration": null
+        },
+        {
+          "in_point": 0.0,
+          "out_point": null,
+          "launch_mode": "restart",
+          "beat_duration": null
+        },
+        {
+          "in_point": 0.0,
+          "out_point": null,
+          "launch_mode": "restart",
+          "beat_duration": null
+        },
+        {
+          "in_point": 0.0,
+          "out_point": null,
+          "launch_mode": "restart",
+          "beat_duration": null
+        },
+        {
+          "in_point": 0.0,
+          "out_point": null,
+          "launch_mode": "restart",
+          "beat_duration": null
+        },
+        {
+          "in_point": 0.0,
+          "out_point": null,
+          "launch_mode": "restart",
+          "beat_duration": null
+        },
+        {
+          "in_point": 0.0,
+          "out_point": null,
+          "launch_mode": "restart",
+          "beat_duration": null
+        }
+      ],
+      "selected_slot": 0,
+      "active_slot": null,
+      "level": 1.0,
+      "bus": "left",
+      "solo": false,
+      "bypassed": false,
+      "transport": {
+        "playing": true,
+        "frozen": false,
+        "end_mode": "loop",
+        "speed": 1.0,
+        "position": 0.0
+      },
+      "transform": {
+        "position": [
+          0.0,
+          0.0
+        ],
+        "scale": 1.0,
+        "rotation": 0.0,
+        "flip_horizontal": false,
+        "flip_vertical": false,
+        "crop": [
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "source_mode": "stretch"
+      },
+      "blend_mode": "normal",
+      "effects": {
+        "slots": [
+          {
+            "group": "geometry",
+            "bypassed": false,
+            "mix": 1.0
+          },
+          {
+            "group": "color",
+            "bypassed": false,
+            "mix": 1.0
+          },
+          {
+            "group": "stylize",
+            "bypassed": false,
+            "mix": 1.0
+          }
+        ],
+        "contrast": 1.0,
+        "saturation": 1.0,
+        "hue": 0.0,
+        "black_level": 0.0,
+        "white_level": 1.0,
+        "gamma": 1.0,
+        "pixelate": 0.0,
+        "luma_key": 0.0,
+        "neon": 0.0,
+        "fractal": 0.0,
+        "spiral_fold": 0.0,
+        "kali_fold": 0.0,
+        "koch_fold": 0.0,
+        "jitter": 0.0,
+        "wave_distort": 0.0,
+        "vortex_distort": 0.0,
+        "block_jitter": 0.0,
+        "rgb_jitter": 0.0,
+        "julia_fold": 0.0,
+        "polynomial_fold": 0.0,
+        "find_edges": 0.0,
+        "bit_reduction": 0.0,
+        "blacklight": 0.0,
+        "bloom": 0.0,
+        "bloom_threshold": 0.65,
+        "bloom_radius": 0.35,
+        "bloom_chroma": 0.0,
+        "mirror": false
+      },
+      "package": {
+        "bypassed": false,
+        "mix": 1.0,
+        "package_id": "",
+        "parameters": [],
+        "modulation": [
+          {
+            "enabled": false,
+            "source": 0,
+            "parameter_key": 0,
+            "amount": 0.5
+          },
+          {
+            "enabled": false,
+            "source": 0,
+            "parameter_key": 0,
+            "amount": 0.5
+          },
+          {
+            "enabled": false,
+            "source": 0,
+            "parameter_key": 0,
+            "amount": 0.5
+          },
+          {
+            "enabled": false,
+            "source": 0,
+            "parameter_key": 0,
+            "amount": 0.5
+          },
+          {
+            "enabled": false,
+            "source": 0,
+            "parameter_key": 0,
+            "amount": 0.5
+          },
+          {
+            "enabled": false,
+            "source": 0,
+            "parameter_key": 0,
+            "amount": 0.5
+          },
+          {
+            "enabled": false,
+            "source": 0,
+            "parameter_key": 0,
+            "amount": 0.5
+          },
+          {
+            "enabled": false,
+            "source": 0,
+            "parameter_key": 0,
+            "amount": 0.5
+          }
+        ]
+      },
+      "lfos": [
+        {
+          "enabled": false,
+          "direct_enabled": true,
+          "target": "hue",
+          "waveform": "sine",
+          "rate_hz": 0.25,
+          "tempo_sync": false,
+          "beats_per_cycle": 1.0,
+          "depth": 0.5,
+          "phase": 0.0,
+          "offset": 0.0,
+          "unipolar": false,
+          "invert": false
+        },
+        {
+          "enabled": false,
+          "direct_enabled": true,
+          "target": "hue",
+          "waveform": "sine",
+          "rate_hz": 0.25,
+          "tempo_sync": false,
+          "beats_per_cycle": 1.0,
+          "depth": 0.5,
+          "phase": 0.0,
+          "offset": 0.0,
+          "unipolar": false,
+          "invert": false
+        },
+        {
+          "enabled": false,
+          "direct_enabled": true,
+          "target": "hue",
+          "waveform": "sine",
+          "rate_hz": 0.25,
+          "tempo_sync": false,
+          "beats_per_cycle": 1.0,
+          "depth": 0.5,
+          "phase": 0.0,
+          "offset": 0.0,
+          "unipolar": false,
+          "invert": false
+        }
+      ],
+      "mod_routes": [
+        {
+          "enabled": false,
+          "source": 0,
+          "target": "hue",
+          "amount": 0.5
+        },
+        {
+          "enabled": false,
+          "source": 0,
+          "target": "hue",
+          "amount": 0.5
+        },
+        {
+          "enabled": false,
+          "source": 0,
+          "target": "hue",
+          "amount": 0.5
+        },
+        {
+          "enabled": false,
+          "source": 0,
+          "target": "hue",
+          "amount": 0.5
+        },
+        {
+          "enabled": false,
+          "source": 0,
+          "target": "hue",
+          "amount": 0.5
+        },
+        {
+          "enabled": false,
+          "source": 0,
+          "target": "hue",
+          "amount": 0.5
+        },
+        {
+          "enabled": false,
+          "source": 0,
+          "target": "hue",
+          "amount": 0.5
+        },
+        {
+          "enabled": false,
+          "source": 0,
+          "target": "hue",
+          "amount": 0.5
+        }
+      ],
+      "camera": null
+    },
+    {
+      "clips": [
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      "clip_playback": [
+        {
+          "in_point": 0.0,
+          "out_point": null,
+          "launch_mode": "restart",
+          "beat_duration": null
+        },
+        {
+          "in_point": 0.0,
+          "out_point": null,
+          "launch_mode": "restart",
+          "beat_duration": null
+        },
+        {
+          "in_point": 0.0,
+          "out_point": null,
+          "launch_mode": "restart",
+          "beat_duration": null
+        },
+        {
+          "in_point": 0.0,
+          "out_point": null,
+          "launch_mode": "restart",
+          "beat_duration": null
+        },
+        {
+          "in_point": 0.0,
+          "out_point": null,
+          "launch_mode": "restart",
+          "beat_duration": null
+        },
+        {
+          "in_point": 0.0,
+          "out_point": null,
+          "launch_mode": "restart",
+          "beat_duration": null
+        },
+        {
+          "in_point": 0.0,
+          "out_point": null,
+          "launch_mode": "restart",
+          "beat_duration": null
+        },
+        {
+          "in_point": 0.0,
+          "out_point": null,
+          "launch_mode": "restart",
+          "beat_duration": null
+        }
+      ],
+      "selected_slot": 0,
+      "active_slot": null,
+      "level": 1.0,
+      "bus": "right",
+      "solo": false,
+      "bypassed": false,
+      "transport": {
+        "playing": true,
+        "frozen": false,
+        "end_mode": "loop",
+        "speed": 1.0,
+        "position": 0.0
+      },
+      "transform": {
+        "position": [
+          0.0,
+          0.0
+        ],
+        "scale": 1.0,
+        "rotation": 0.0,
+        "flip_horizontal": false,
+        "flip_vertical": false,
+        "crop": [
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "source_mode": "stretch"
+      },
+      "blend_mode": "normal",
+      "effects": {
+        "slots": [
+          {
+            "group": "geometry",
+            "bypassed": false,
+            "mix": 1.0
+          },
+          {
+            "group": "color",
+            "bypassed": false,
+            "mix": 1.0
+          },
+          {
+            "group": "stylize",
+            "bypassed": false,
+            "mix": 1.0
+          }
+        ],
+        "contrast": 1.0,
+        "saturation": 1.0,
+        "hue": 0.0,
+        "black_level": 0.0,
+        "white_level": 1.0,
+        "gamma": 1.0,
+        "pixelate": 0.0,
+        "luma_key": 0.0,
+        "neon": 0.0,
+        "fractal": 0.0,
+        "spiral_fold": 0.0,
+        "kali_fold": 0.0,
+        "koch_fold": 0.0,
+        "jitter": 0.0,
+        "wave_distort": 0.0,
+        "vortex_distort": 0.0,
+        "block_jitter": 0.0,
+        "rgb_jitter": 0.0,
+        "julia_fold": 0.0,
+        "polynomial_fold": 0.0,
+        "find_edges": 0.0,
+        "bit_reduction": 0.0,
+        "blacklight": 0.0,
+        "bloom": 0.0,
+        "bloom_threshold": 0.65,
+        "bloom_radius": 0.35,
+        "bloom_chroma": 0.0,
+        "mirror": false
+      },
+      "package": {
+        "bypassed": false,
+        "mix": 1.0,
+        "package_id": "",
+        "parameters": [],
+        "modulation": [
+          {
+            "enabled": false,
+            "source": 0,
+            "parameter_key": 0,
+            "amount": 0.5
+          },
+          {
+            "enabled": false,
+            "source": 0,
+            "parameter_key": 0,
+            "amount": 0.5
+          },
+          {
+            "enabled": false,
+            "source": 0,
+            "parameter_key": 0,
+            "amount": 0.5
+          },
+          {
+            "enabled": false,
+            "source": 0,
+            "parameter_key": 0,
+            "amount": 0.5
+          },
+          {
+            "enabled": false,
+            "source": 0,
+            "parameter_key": 0,
+            "amount": 0.5
+          },
+          {
+            "enabled": false,
+            "source": 0,
+            "parameter_key": 0,
+            "amount": 0.5
+          },
+          {
+            "enabled": false,
+            "source": 0,
+            "parameter_key": 0,
+            "amount": 0.5
+          },
+          {
+            "enabled": false,
+            "source": 0,
+            "parameter_key": 0,
+            "amount": 0.5
+          }
+        ]
+      },
+      "lfos": [
+        {
+          "enabled": false,
+          "direct_enabled": true,
+          "target": "hue",
+          "waveform": "sine",
+          "rate_hz": 0.25,
+          "tempo_sync": false,
+          "beats_per_cycle": 1.0,
+          "depth": 0.5,
+          "phase": 0.0,
+          "offset": 0.0,
+          "unipolar": false,
+          "invert": false
+        },
+        {
+          "enabled": false,
+          "direct_enabled": true,
+          "target": "hue",
+          "waveform": "sine",
+          "rate_hz": 0.25,
+          "tempo_sync": false,
+          "beats_per_cycle": 1.0,
+          "depth": 0.5,
+          "phase": 0.0,
+          "offset": 0.0,
+          "unipolar": false,
+          "invert": false
+        },
+        {
+          "enabled": false,
+          "direct_enabled": true,
+          "target": "hue",
+          "waveform": "sine",
+          "rate_hz": 0.25,
+          "tempo_sync": false,
+          "beats_per_cycle": 1.0,
+          "depth": 0.5,
+          "phase": 0.0,
+          "offset": 0.0,
+          "unipolar": false,
+          "invert": false
+        }
+      ],
+      "mod_routes": [
+        {
+          "enabled": false,
+          "source": 0,
+          "target": "hue",
+          "amount": 0.5
+        },
+        {
+          "enabled": false,
+          "source": 0,
+          "target": "hue",
+          "amount": 0.5
+        },
+        {
+          "enabled": false,
+          "source": 0,
+          "target": "hue",
+          "amount": 0.5
+        },
+        {
+          "enabled": false,
+          "source": 0,
+          "target": "hue",
+          "amount": 0.5
+        },
+        {
+          "enabled": false,
+          "source": 0,
+          "target": "hue",
+          "amount": 0.5
+        },
+        {
+          "enabled": false,
+          "source": 0,
+          "target": "hue",
+          "amount": 0.5
+        },
+        {
+          "enabled": false,
+          "source": 0,
+          "target": "hue",
+          "amount": 0.5
+        },
+        {
+          "enabled": false,
+          "source": 0,
+          "target": "hue",
+          "amount": 0.5
+        }
+      ],
+      "camera": null
+    }
+  ],
+  "midi_mappings": [
+    {
+      "device": "v6-performance-controller",
+      "channel": 0,
+      "message": "control_change",
+      "number": 74,
+      "target": {
+        "kind": "deck_effect_parameter",
+        "deck": 0,
+        "parameter_key": 724545175630330597
+      },
+      "input_range": [
+        0.0,
+        1.0
+      ],
+      "output_range": [
+        0.0,
+        0.05
+      ],
+      "invert": false,
+      "mode": "continuous",
+      "soft_takeover": true,
+      "feedback": null
+    }
+  ],
+  "audio_mappings": []
+}

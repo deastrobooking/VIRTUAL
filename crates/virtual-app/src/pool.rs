@@ -9,7 +9,7 @@ use std::sync::mpsc::{self, Receiver, SyncSender, TrySendError};
 
 use virtual_core::MediaTime;
 use virtual_io::{MAX_MEDIA_ASSETS, MediaAssetProject};
-use virtual_media::{MovieMetadata, Thumbnail, generate_thumbnail, probe_movie};
+use virtual_media::{MovieMetadata, Thumbnail, generate_thumbnail};
 
 pub(crate) struct PoolAsset {
     pub id: u64,
@@ -25,8 +25,16 @@ pub(crate) struct PoolAsset {
     pub error: Option<String>,
     pub poster_error: Option<String>,
     pub poster: Option<egui::TextureHandle>,
+    /// Waveform: peak level per `1 / PEAKS_PER_SECOND` of the file's audio.
+    pub peaks: Option<std::sync::Arc<Vec<u8>>>,
+    peaks_requested: bool,
     request_token: Option<u64>,
 }
+
+/// Resolution of waveform peaks.
+pub(crate) const PEAKS_PER_SECOND: u32 = 50;
+/// Longest audio a waveform is drawn for.
+const PEAKS_MAX_SECONDS: u32 = 4 * 3600;
 
 impl PoolAsset {
     fn new(id: u64, name: String, path: PathBuf) -> Self {
@@ -41,8 +49,17 @@ impl PoolAsset {
             error: None,
             poster_error: None,
             poster: None,
+            peaks: None,
+            peaks_requested: false,
             request_token: None,
         }
+    }
+
+    /// Sound but no picture: usable on audio tracks only.
+    pub fn audio_only(&self) -> bool {
+        self.movie
+            .as_ref()
+            .is_some_and(virtual_media::is_audio_only)
     }
 
     pub fn install_poster(
@@ -173,6 +190,8 @@ impl MediaPool {
         asset.error = None;
         asset.poster_error = None;
         asset.poster = None;
+        asset.peaks = None;
+        asset.peaks_requested = false;
         asset.request_token = None;
         true
     }
@@ -185,6 +204,8 @@ impl MediaPool {
         asset.error = None;
         asset.poster_error = None;
         asset.poster = None;
+        asset.peaks = None;
+        asset.peaks_requested = false;
         asset.request_token = None;
         true
     }
@@ -218,6 +239,38 @@ impl MediaPool {
             .filter(|asset| !asset.still())?
             .duration()
             .map(|seconds| rate.frames_floor(seconds))
+    }
+
+    /// Probed files with audio whose waveform has not been asked for yet.
+    /// Each is handed out once; `defer_peaks` hands one back.
+    pub fn take_unwaved(&mut self) -> Vec<(u64, PathBuf)> {
+        self.assets
+            .iter_mut()
+            .filter(|asset| {
+                !asset.peaks_requested && asset.movie.as_ref().is_some_and(|movie| movie.has_audio)
+            })
+            .map(|asset| {
+                asset.peaks_requested = true;
+                (asset.id, asset.path.clone())
+            })
+            .collect()
+    }
+
+    pub fn defer_peaks(&mut self, id: u64) {
+        if let Some(asset) = self.get_mut(id) {
+            asset.peaks_requested = false;
+        }
+    }
+
+    /// Install a finished waveform, unless the asset was relinked meanwhile.
+    pub fn set_peaks(&mut self, id: u64, path: &Path, peaks: Vec<u8>) -> bool {
+        match self.get_mut(id).filter(|asset| asset.path == path) {
+            Some(asset) => {
+                asset.peaks = Some(std::sync::Arc::new(peaks));
+                true
+            }
+            None => false,
+        }
     }
 
     /// Assets that are single images.
@@ -325,9 +378,11 @@ impl PoolWorker {
             .name("virtual-media-pool".to_owned())
             .spawn(move || {
                 while let Ok((id, path, epoch, token)) = incoming.recv() {
-                    let metadata = probe_movie(&path).map_err(|error| error.to_string());
+                    let metadata = virtual_media::probe_media(&path);
+                    // Audio-only media has no picture to make a poster from.
                     let thumbnail = metadata
-                        .is_ok()
+                        .as_ref()
+                        .is_ok_and(|movie| !virtual_media::is_audio_only(movie))
                         .then(|| generate_thumbnail(&path).map_err(|error| error.to_string()));
                     let probe = PoolProbe {
                         id,
@@ -358,6 +413,45 @@ impl PoolWorker {
 
     pub fn try_recv(&self) -> Result<PoolProbe, mpsc::TryRecvError> {
         self.results.try_recv()
+    }
+}
+
+/// A finished waveform scan: asset, file, project epoch and its peaks.
+pub(crate) type Wave = (u64, PathBuf, u64, Result<Vec<u8>, String>);
+
+/// One background thread that scans audio for waveforms, apart from the
+/// probe worker so a long file never holds up newly imported media.
+pub(crate) struct WaveWorker {
+    requests: SyncSender<(u64, PathBuf, u64)>,
+    results: Receiver<Wave>,
+}
+
+impl WaveWorker {
+    pub fn new() -> Self {
+        let (requests, incoming) = mpsc::sync_channel::<(u64, PathBuf, u64)>(4);
+        let (outgoing, results) = mpsc::sync_channel(4);
+        std::thread::Builder::new()
+            .name("virtual-media-waveform".to_owned())
+            .spawn(move || {
+                while let Ok((id, path, epoch)) = incoming.recv() {
+                    let peaks =
+                        virtual_media::audio_peaks(&path, PEAKS_PER_SECOND, PEAKS_MAX_SECONDS);
+                    if outgoing.send((id, path, epoch, peaks)).is_err() {
+                        break;
+                    }
+                }
+            })
+            .expect("spawn waveform worker");
+        Self { requests, results }
+    }
+
+    /// `false` when the queue is full: ask again later.
+    pub fn submit(&self, id: u64, path: PathBuf, epoch: u64) -> bool {
+        self.requests.try_send((id, path, epoch)).is_ok()
+    }
+
+    pub fn try_recv(&self) -> Option<Wave> {
+        self.results.try_recv().ok()
     }
 }
 
@@ -536,6 +630,79 @@ mod tests {
             ),
             None
         );
+    }
+
+    #[test]
+    fn audio_only_files_import_without_a_poster_and_get_a_waveform() {
+        let file = std::env::temp_dir().join(format!("virtual-pool-{}.wav", std::process::id()));
+        let status = std::process::Command::new("ffmpeg")
+            .args([
+                "-hide_banner",
+                "-loglevel",
+                "error",
+                "-y",
+                "-f",
+                "lavfi",
+                "-i",
+            ])
+            .arg("sine=frequency=440:duration=2")
+            .arg(&file)
+            .status()
+            .expect("FFmpeg CLI is a build prerequisite");
+        assert!(status.success());
+        let mut pool = MediaPool::default();
+        let id = pool.add(file.clone()).unwrap();
+        // Not probed yet: no waveform is asked for.
+        assert!(pool.take_unwaved().is_empty());
+        let worker = PoolWorker::new();
+        let (_, path, token) = pool.take_unrequested().remove(0);
+        worker.submit(id, path, 0, token).unwrap();
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+        let probe = loop {
+            assert!(
+                std::time::Instant::now() < deadline,
+                "pool worker timed out"
+            );
+            match worker.try_recv() {
+                Ok(probe) => break probe,
+                Err(_) => std::thread::sleep(std::time::Duration::from_millis(10)),
+            }
+        };
+        // No picture, so no poster is attempted and none is reported missing.
+        assert!(probe.thumbnail.is_none());
+        assert!(pool.complete(probe.id, &probe.path, probe.token, probe.metadata));
+        let asset = pool.get(id).unwrap();
+        assert!(asset.audio_only() && asset.problem().is_none() && !asset.still());
+        assert!((asset.duration().unwrap() - 2.0).abs() < 0.01);
+        // The waveform is requested once, scanned off-thread and installed.
+        let waves = WaveWorker::new();
+        let requests = pool.take_unwaved();
+        assert_eq!(requests.len(), 1);
+        assert!(pool.take_unwaved().is_empty());
+        assert!(waves.submit(id, requests[0].1.clone(), 0));
+        let (wave_id, wave_path, _, peaks) = loop {
+            assert!(
+                std::time::Instant::now() < deadline,
+                "waveform worker timed out"
+            );
+            match waves.try_recv() {
+                Some(result) => break result,
+                None => std::thread::sleep(std::time::Duration::from_millis(10)),
+            }
+        };
+        let peaks = peaks.unwrap();
+        // Two seconds at 50 peaks a second of a steady tone.
+        assert!((99..=101).contains(&peaks.len()), "{}", peaks.len());
+        assert!(peaks[10] > 20 && peaks[10] == peaks[60]);
+        assert!(pool.set_peaks(wave_id, &wave_path, peaks));
+        assert!(pool.get(id).unwrap().peaks.is_some());
+        // A relink drops the old waveform and asks again; a late result for
+        // the old file is not installed on the new one.
+        pool.relink(id, "/show/other.wav".into());
+        assert!(pool.get(id).unwrap().peaks.is_none());
+        assert!(!pool.set_peaks(id, &wave_path, vec![1]));
+        pool.defer_peaks(id);
+        let _ = std::fs::remove_file(&file);
     }
 
     #[test]
