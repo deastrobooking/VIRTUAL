@@ -382,6 +382,9 @@ local Blender control bridge and Performance, Audio and Setup views.
 ## Session editor
 
 [Session editing and workflow research](docs/EDITOR_RESEARCH.md) describes the
-four-track planned-show workspace, A/B source preparation, live Program monitor
-and OpenTimelineIO source-edit export. Version 7 saves the arrangement; rendered
-movie export and audio timeline editing are not yet implemented.
+planned-show workspace: multiple sequences, video and audio tracks routed to
+the four decks, an isolated Source monitor, the live Program monitor and
+OpenTimelineIO source-edit export. Version 9 saves the sequences and media
+pool; rendered movie export and audible timeline audio are not yet
+implemented. See the [video editor review and next steps](docs/VIDEO_EDITOR_NEXT_STEPS.md)
+for the prioritized roadmap.

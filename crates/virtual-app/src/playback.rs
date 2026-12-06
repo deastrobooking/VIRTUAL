@@ -28,7 +28,10 @@ impl State {
         };
         self.transports[index].reset(duration);
         self.last_transport_updates[index] = Instant::now();
-        self.media_origins[index] = None;
+        // File decoder timestamps are normalized to the source start. Using
+        // the first decoded frame as the origin double-counts a nonzero seek.
+        self.media_origins[index] =
+            matches!(self.mixer.deck(deck).state, DeckState::Ready(_)).then_some(MediaTime::ZERO);
         self.playback_generations[index] = generation;
     }
 

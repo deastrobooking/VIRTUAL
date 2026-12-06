@@ -517,7 +517,11 @@ mod tests {
         let mut deck_candidate = registry.effects[0].clone();
         deck_candidate.id = "deck-candidate".to_owned();
         deck_candidate.targets = vec![EffectPackageTarget::Deck];
-        let expected_master_count = registry.effects.len();
+        let expected_master_count = registry
+            .effects
+            .iter()
+            .filter(|effect| effect.supports_target(EffectPackageTarget::Master))
+            .count();
         let expected_deck_count = registry
             .effects
             .iter()

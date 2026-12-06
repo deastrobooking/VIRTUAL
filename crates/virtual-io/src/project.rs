@@ -14,7 +14,9 @@ use virtual_graph::ProjectGraph;
 pub const PROJECT_FORMAT: &str = "virtual-project";
 /// Pre-rename identity. Still read; never written.
 pub const LEGACY_PROJECT_FORMAT: &str = "oneiroi-project";
-pub const PROJECT_VERSION: u32 = 8;
+pub const PROJECT_VERSION: u32 = 9;
+/// Sequences a project can hold, the active one included.
+pub const MAX_SEQUENCES: usize = 32;
 /// Three LFOs, five audio sources, beat, bar, then eight spectrum bands.
 pub const MODULATION_SOURCES: usize = 10 + SPECTRUM_BANDS;
 /// Enabled, rate, depth, phase and offset.
@@ -39,6 +41,9 @@ pub struct MediaAssetProject {
     pub mark_in: f64,
     #[serde(default)]
     pub mark_out: Option<f64>,
+    /// Bin (folder) the asset is filed in; empty is the top level.
+    #[serde(default)]
+    pub bin: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -53,8 +58,15 @@ pub struct ProjectFile {
     pub graph: Option<ProjectGraph>,
     #[serde(default)]
     pub random_seeds: std::collections::BTreeMap<String, u64>,
+    /// The active sequence: the one open in the timeline.
     #[serde(default)]
     pub sequence: virtual_core::sequence::ShowSequence,
+    /// The project's other sequences, in bin order with the active one left out.
+    #[serde(default)]
+    pub other_sequences: Vec<virtual_core::sequence::ShowSequence>,
+    /// Where the active sequence sits in bin order among the others.
+    #[serde(default)]
+    pub active_sequence: usize,
     /// Media pool for the timeline, independent of the deck clip grid.
     #[serde(default)]
     pub media: Vec<MediaAssetProject>,
@@ -76,6 +88,8 @@ impl Default for ProjectFile {
             graph: None,
             random_seeds: std::collections::BTreeMap::new(),
             sequence: Default::default(),
+            other_sequences: Vec::new(),
+            active_sequence: 0,
             media: Vec::new(),
             settings: ProjectSettings::default(),
             decks: (0..DECK_COUNT)
@@ -95,14 +109,29 @@ impl Default for ProjectFile {
 }
 
 impl ProjectFile {
+    /// Every sequence, the active one first.
+    pub fn sequences(&self) -> impl Iterator<Item = &virtual_core::sequence::ShowSequence> {
+        std::iter::once(&self.sequence).chain(&self.other_sequences)
+    }
+
     pub fn validate(&self) -> Result<(), ProjectError> {
-        self.sequence
-            .validate()
-            .map_err(|e| ProjectError::InvalidValue(e.into()))?;
+        if self.other_sequences.len() >= MAX_SEQUENCES
+            || self.active_sequence > self.other_sequences.len()
+        {
+            return Err(ProjectError::InvalidValue(
+                "sequence list is invalid".into(),
+            ));
+        }
+        for sequence in self.sequences() {
+            sequence
+                .validate()
+                .map_err(|e| ProjectError::InvalidValue(e.into()))?;
+        }
         if self.media.len() > MAX_MEDIA_ASSETS
             || self.media.iter().enumerate().any(|(index, asset)| {
                 asset.id == 0
                     || asset.name.len() > 256
+                    || asset.bin.len() > 64
                     || !asset.mark_in.is_finite()
                     || asset.mark_in < 0.0
                     || asset
@@ -114,9 +143,8 @@ impl ProjectFile {
             return Err(ProjectError::InvalidValue("media pool is invalid".into()));
         }
         if self
-            .sequence
-            .clips
-            .iter()
+            .sequences()
+            .flat_map(|sequence| &sequence.clips)
             .any(|clip| self.media.iter().all(|asset| asset.id != clip.asset))
         {
             return Err(ProjectError::InvalidValue(
@@ -1869,6 +1897,7 @@ pub fn load_project(path: impl AsRef<Path>) -> Result<ProjectFile, ProjectError>
     })?;
     let mut project: ProjectFile = serde_json::from_reader(BufReader::new(file))?;
     migrate_sequence_media(&mut project);
+    migrate_sequence_model(&mut project);
     project.validate()?;
     project.format = PROJECT_FORMAT.to_owned();
     let source_version = project.version;
@@ -1936,12 +1965,50 @@ pub fn migrate_sequence_media(project: &mut ProjectFile) {
                 path: path.unwrap_or_default(),
                 mark_in: 0.0,
                 mark_out: None,
+                bin: String::new(),
             });
             id
         });
         let clip = &mut project.sequence.clips[index];
         clip.asset = id;
         clip.legacy_slot = None;
+    }
+}
+
+/// Bring a sequence written before version 9 to the current model. Tracks
+/// were decks: V1–V4 are routed to decks A–D. "Linked audio" was a flag on
+/// the video clip: it becomes an audio clip on the matching audio track,
+/// linked to its video. Current projects pass through unchanged.
+pub fn migrate_sequence_model(project: &mut ProjectFile) {
+    use virtual_core::sequence::{AUDIO_TRACK_BASE, DECK_COUNT, SequenceTrack};
+    let legacy = project.version < 9;
+    for sequence in std::iter::once(&mut project.sequence).chain(&mut project.other_sequences) {
+        if legacy {
+            for (index, track) in sequence.tracks.iter_mut().enumerate() {
+                track.deck = (index < usize::from(DECK_COUNT)).then_some(index as u8);
+            }
+        }
+        for index in 0..sequence.clips.len() {
+            if !std::mem::take(&mut sequence.clips[index].legacy_linked_audio) {
+                continue;
+            }
+            let video = sequence.clips[index].clone();
+            if virtual_core::sequence::is_audio(video.track) {
+                continue;
+            }
+            while sequence.audio_tracks.len() <= usize::from(video.track) {
+                sequence.audio_tracks.push(SequenceTrack::default());
+            }
+            let link = sequence.next_link();
+            sequence.clips[index].link = link;
+            let id = sequence.next_id();
+            sequence.clips.push(virtual_core::sequence::SequenceClip {
+                id,
+                track: AUDIO_TRACK_BASE + video.track,
+                link,
+                ..video
+            });
+        }
     }
 }
 
@@ -2107,7 +2174,9 @@ mod tests {
             start,
             duration: 10,
             source_in: 0,
-            linked_audio: false,
+            link: 0,
+            legacy_linked_audio: false,
+            speed: 100,
             enabled: true,
         };
         let mut project = ProjectFile::default();
@@ -2162,6 +2231,7 @@ mod tests {
                 path,
                 mark_in: 0.0,
                 mark_out: None,
+                bin: String::new(),
             });
         }
         save_project_portable(&path, &project).unwrap();

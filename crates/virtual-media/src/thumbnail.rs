@@ -56,8 +56,8 @@ impl ThumbnailWorker {
                 while let Ok(command) = commands_rx.recv() {
                     match command {
                         ThumbnailCommand::Generate(request) => {
-                            let thumbnail =
-                                generate_thumbnail(&request.path).map_err(|error| error.to_string());
+                            let thumbnail = generate_thumbnail(&request.path)
+                                .map_err(|error| error.to_string());
                             if results_tx
                                 .send(ThumbnailResult {
                                     address: request.address,
@@ -131,7 +131,8 @@ fn scale_to_fit(source: &RgbaFrame, maximum: [u32; 2]) -> RgbaFrame {
     scale_rgba_to_fit(source, maximum)
 }
 
-fn scale_rgba_to_fit(source: &RgbaFrame, maximum: [u32; 2]) -> RgbaFrame {
+/// Nearest-neighbour downscale that never enlarges the source.
+pub fn scale_rgba_to_fit(source: &RgbaFrame, maximum: [u32; 2]) -> RgbaFrame {
     let [source_width, source_height] = source.extent;
     let scale = (maximum[0] as f64 / source_width as f64)
         .min(maximum[1] as f64 / source_height as f64)

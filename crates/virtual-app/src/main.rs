@@ -1,6 +1,7 @@
 //! Application windowing, command routing and frame orchestration.
 
 mod actions;
+mod audition;
 mod devices;
 mod effects;
 mod link;
@@ -101,6 +102,7 @@ struct State {
     egui_renderer: egui_wgpu::Renderer,
     sequence_export: Option<std::sync::mpsc::Receiver<Result<PathBuf, String>>>,
     pool_worker: pool::PoolWorker,
+    audition_worker: audition::AuditionWorker,
     clock: Clock,
     ui: ui::UiState,
     gpu_info: String,
@@ -701,6 +703,7 @@ impl State {
             egui_renderer,
             sequence_export: None,
             pool_worker: pool::PoolWorker::new(),
+            audition_worker: audition::AuditionWorker::new(),
             clock: Clock::new(Instant::now()),
             ui,
             gpu_info,
@@ -810,6 +813,7 @@ impl State {
         self.ui.deck_effect_reload_failed = self.compositor.has_deck_effect_reload_errors();
         self.poll_sequence_export();
         self.poll_media_pool();
+        self.poll_audition(Instant::now());
         self.poll_project_saves();
         self.poll_imports();
         self.poll_folder_scans();

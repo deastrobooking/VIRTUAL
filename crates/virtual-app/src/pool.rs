@@ -5,7 +5,7 @@
 //! any media and relinking a file never disturbs the edit.
 
 use std::path::{Path, PathBuf};
-use std::sync::mpsc::{self, Receiver, Sender};
+use std::sync::mpsc::{self, Receiver, SyncSender, TrySendError};
 
 use virtual_core::MediaTime;
 use virtual_io::{MAX_MEDIA_ASSETS, MediaAssetProject};
@@ -19,10 +19,13 @@ pub(crate) struct PoolAsset {
     /// Source In/Out in seconds for Insert and Overwrite.
     pub mark_in: f64,
     pub mark_out: Option<f64>,
+    /// Bin (folder) this asset is filed in; empty is the top level.
+    pub bin: String,
     pub movie: Option<MovieMetadata>,
     pub error: Option<String>,
+    pub poster_error: Option<String>,
     pub poster: Option<egui::TextureHandle>,
-    requested: bool,
+    request_token: Option<u64>,
 }
 
 impl PoolAsset {
@@ -33,10 +36,29 @@ impl PoolAsset {
             path,
             mark_in: 0.0,
             mark_out: None,
+            bin: String::new(),
             movie: None,
             error: None,
+            poster_error: None,
             poster: None,
-            requested: false,
+            request_token: None,
+        }
+    }
+
+    pub fn install_poster(
+        &mut self,
+        result: Result<Thumbnail, String>,
+        create: impl FnOnce(Thumbnail) -> egui::TextureHandle,
+    ) {
+        match result {
+            Ok(thumbnail) => {
+                self.poster_error = None;
+                self.poster = Some(create(thumbnail));
+            }
+            Err(error) => {
+                self.poster = None;
+                self.poster_error = Some(error);
+            }
         }
     }
 
@@ -49,6 +71,13 @@ impl PoolAsset {
             .as_ref()
             .and_then(|movie| movie.duration)
             .map(MediaTime::as_seconds)
+    }
+
+    /// A single image: it has no source timeline and holds for any length.
+    pub fn still(&self) -> bool {
+        self.movie
+            .as_ref()
+            .is_some_and(virtual_media::is_single_image)
     }
 
     /// Why this asset cannot play yet, if it cannot.
@@ -65,7 +94,7 @@ impl PoolAsset {
     }
 
     /// Marked source range in seconds, limited to the media when it is known.
-    pub fn range(&self) -> (f64, f64) {
+    pub fn range(&self) -> (f64, Option<f64>) {
         let duration = self.duration();
         let start = self
             .mark_in
@@ -73,9 +102,8 @@ impl PoolAsset {
         let end = [self.mark_out, duration]
             .into_iter()
             .flatten()
-            .filter(|end| *end > start)
             .reduce(f64::min)
-            .unwrap_or(start + 10.0);
+            .map(|end| end.max(start));
         (start, end)
     }
 }
@@ -84,6 +112,7 @@ impl PoolAsset {
 pub(crate) struct MediaPool {
     assets: Vec<PoolAsset>,
     pub selected: Option<u64>,
+    next_request: u64,
 }
 
 impl MediaPool {
@@ -142,26 +171,73 @@ impl MediaPool {
         asset.path = path;
         asset.movie = None;
         asset.error = None;
+        asset.poster_error = None;
         asset.poster = None;
-        asset.requested = false;
+        asset.request_token = None;
         true
     }
 
+    pub fn retry(&mut self, id: u64) -> bool {
+        let Some(asset) = self.get_mut(id).filter(|asset| !asset.offline()) else {
+            return false;
+        };
+        asset.movie = None;
+        asset.error = None;
+        asset.poster_error = None;
+        asset.poster = None;
+        asset.request_token = None;
+        true
+    }
+
+    /// A full queue defers this request; it can be attempted on the next poll.
+    pub fn defer(&mut self, id: u64, token: u64) {
+        if let Some(asset) = self
+            .get_mut(id)
+            .filter(|asset| asset.request_token == Some(token))
+        {
+            asset.request_token = None;
+        }
+    }
+
+    pub fn worker_failed(&mut self) {
+        for asset in &mut self.assets {
+            if asset.request_token.is_some() && asset.movie.is_none() && asset.error.is_none() {
+                asset.error = Some("Media worker stopped. Select Retry to try again.".into());
+            }
+        }
+    }
+
     /// Whole source frames an asset holds at a sequence rate, when probed.
-    pub fn source_frames(&self, id: u64, fps: u32) -> Option<u64> {
-        self.get(id)?
+    /// Stills have no end: `None` leaves trims unbounded.
+    pub fn source_frames(
+        &self,
+        id: u64,
+        rate: virtual_core::sequence::SequenceRate,
+    ) -> Option<u64> {
+        self.get(id)
+            .filter(|asset| !asset.still())?
             .duration()
-            .map(|seconds| (seconds * f64::from(fps)).floor() as u64)
+            .map(|seconds| rate.frames_floor(seconds))
+    }
+
+    /// Assets that are single images.
+    pub fn stills(&self) -> Vec<u64> {
+        self.assets
+            .iter()
+            .filter(|asset| asset.still())
+            .map(|asset| asset.id)
+            .collect()
     }
 
     /// Files that still need probing. Each is handed out once.
-    pub fn take_unrequested(&mut self) -> Vec<(u64, PathBuf)> {
+    pub fn take_unrequested(&mut self) -> Vec<(u64, PathBuf, u64)> {
         self.assets
             .iter_mut()
-            .filter(|asset| !asset.requested && !asset.offline())
+            .filter(|asset| asset.request_token.is_none() && !asset.offline())
             .map(|asset| {
-                asset.requested = true;
-                (asset.id, asset.path.clone())
+                self.next_request = self.next_request.wrapping_add(1).max(1);
+                asset.request_token = Some(self.next_request);
+                (asset.id, asset.path.clone(), self.next_request)
             })
             .collect()
     }
@@ -171,9 +247,13 @@ impl MediaPool {
         &mut self,
         id: u64,
         path: &Path,
+        token: u64,
         metadata: Result<MovieMetadata, String>,
     ) -> bool {
-        let Some(asset) = self.get_mut(id).filter(|asset| asset.path == path) else {
+        let Some(asset) = self
+            .get_mut(id)
+            .filter(|asset| asset.path == path && asset.request_token == Some(token))
+        else {
             return false;
         };
         match metadata {
@@ -198,6 +278,7 @@ impl MediaPool {
                 path: asset.path.clone(),
                 mark_in: asset.mark_in,
                 mark_out: asset.mark_out,
+                bin: asset.bin.clone(),
             })
             .collect()
     }
@@ -209,10 +290,12 @@ impl MediaPool {
                 .map(|asset| PoolAsset {
                     mark_in: asset.mark_in,
                     mark_out: asset.mark_out,
+                    bin: asset.bin.clone(),
                     ..PoolAsset::new(asset.id, asset.name.clone(), asset.path.clone())
                 })
                 .collect(),
             selected: media.first().map(|asset| asset.id),
+            next_request: 0,
         }
     }
 }
@@ -221,34 +304,36 @@ pub(crate) struct PoolProbe {
     pub id: u64,
     pub path: PathBuf,
     pub epoch: u64,
+    pub token: u64,
     pub metadata: Result<MovieMetadata, String>,
-    pub thumbnail: Option<Thumbnail>,
+    /// No poster was attempted when metadata probing failed.
+    pub thumbnail: Option<Result<Thumbnail, String>>,
 }
 
 /// One background thread that probes pool media and decodes a poster frame.
 /// It ends when the worker is dropped.
 pub(crate) struct PoolWorker {
-    requests: Sender<(u64, PathBuf, u64)>,
+    requests: SyncSender<(u64, PathBuf, u64, u64)>,
     results: Receiver<PoolProbe>,
 }
 
 impl PoolWorker {
     pub fn new() -> Self {
-        let (requests, incoming) = mpsc::channel::<(u64, PathBuf, u64)>();
-        let (outgoing, results) = mpsc::channel();
+        let (requests, incoming) = mpsc::sync_channel::<(u64, PathBuf, u64, u64)>(8);
+        let (outgoing, results) = mpsc::sync_channel(8);
         std::thread::Builder::new()
             .name("virtual-media-pool".to_owned())
             .spawn(move || {
-                while let Ok((id, path, epoch)) = incoming.recv() {
+                while let Ok((id, path, epoch, token)) = incoming.recv() {
                     let metadata = probe_movie(&path).map_err(|error| error.to_string());
                     let thumbnail = metadata
                         .is_ok()
-                        .then(|| generate_thumbnail(&path).ok())
-                        .flatten();
+                        .then(|| generate_thumbnail(&path).map_err(|error| error.to_string()));
                     let probe = PoolProbe {
                         id,
                         path,
                         epoch,
+                        token,
                         metadata,
                         thumbnail,
                     };
@@ -261,13 +346,18 @@ impl PoolWorker {
         Self { requests, results }
     }
 
-    pub fn submit(&self, id: u64, path: PathBuf, epoch: u64) {
-        // A dead worker leaves the asset "loading"; relinking retries it.
-        let _ = self.requests.send((id, path, epoch));
+    pub fn submit(
+        &self,
+        id: u64,
+        path: PathBuf,
+        epoch: u64,
+        token: u64,
+    ) -> Result<(), TrySendError<(u64, PathBuf, u64, u64)>> {
+        self.requests.try_send((id, path, epoch, token))
     }
 
-    pub fn try_recv(&self) -> Option<PoolProbe> {
-        self.results.try_recv().ok()
+    pub fn try_recv(&self) -> Result<PoolProbe, mpsc::TryRecvError> {
+        self.results.try_recv()
     }
 }
 
@@ -296,15 +386,34 @@ mod tests {
     fn each_file_is_probed_once_and_relinking_asks_again() {
         let mut pool = MediaPool::default();
         let id = pool.add("/show/a.mov".into()).unwrap();
-        assert_eq!(pool.take_unrequested().len(), 1);
+        let old = pool.take_unrequested()[0].2;
         assert!(pool.take_unrequested().is_empty());
         assert_eq!(pool.get(id).unwrap().problem(), Some("loading"));
         // A result for the old path is ignored after a relink.
         assert!(pool.relink(id, "/show/new.mov".into()));
-        assert!(!pool.complete(id, Path::new("/show/a.mov"), Err("gone".into())));
-        assert_eq!(pool.take_unrequested()[0].1, PathBuf::from("/show/new.mov"));
-        assert!(pool.complete(id, Path::new("/show/new.mov"), Err("unreadable".into())));
+        assert!(!pool.complete(id, Path::new("/show/a.mov"), old, Err("gone".into())));
+        let (_, path, token) = pool.take_unrequested().remove(0);
+        assert_eq!(path, PathBuf::from("/show/new.mov"));
+        assert!(pool.complete(id, &path, token, Err("unreadable".into())));
         assert_eq!(pool.get(id).unwrap().problem(), Some("unreadable"));
+    }
+
+    #[test]
+    fn stale_probe_cannot_win_after_relink_or_id_reuse() {
+        let mut pool = MediaPool::default();
+        let path = PathBuf::from("/show/a.mov");
+        let id = pool.add(path.clone()).unwrap();
+        let old = pool.take_unrequested()[0].2;
+        pool.relink(id, "/show/b.mov".into());
+        pool.relink(id, path.clone());
+        let current = pool.take_unrequested()[0].2;
+        assert!(!pool.complete(id, &path, old, Err("stale".into())));
+        assert!(pool.complete(id, &path, current, Err("current".into())));
+        pool.remove(id);
+        assert_eq!(pool.add(path.clone()), Some(id));
+        let replacement = pool.take_unrequested()[0].2;
+        assert!(!pool.complete(id, &path, current, Err("stale".into())));
+        assert!(pool.complete(id, &path, replacement, Err("replacement".into())));
     }
 
     #[test]
@@ -316,6 +425,7 @@ mod tests {
                 path: "/show/take.mov".into(),
                 mark_in: 1.5,
                 mark_out: Some(4.0),
+                bin: String::new(),
             },
             MediaAssetProject {
                 id: 9,
@@ -323,6 +433,7 @@ mod tests {
                 path: PathBuf::new(),
                 mark_in: 0.0,
                 mark_out: None,
+                bin: String::new(),
             },
         ];
         let mut pool = MediaPool::from_project(&media);
@@ -331,9 +442,12 @@ mod tests {
         assert_eq!(pool.get(9).unwrap().problem(), Some("offline"));
         assert_eq!(pool.take_unrequested().len(), 1);
         // Marks bound the edit range even before the media length is known.
-        assert_eq!(pool.get(7).unwrap().range(), (1.5, 4.0));
-        assert_eq!(pool.get(9).unwrap().range(), (0.0, 10.0));
-        assert_eq!(pool.source_frames(7, 30), None);
+        assert_eq!(pool.get(7).unwrap().range(), (1.5, Some(4.0)));
+        assert_eq!(pool.get(9).unwrap().range(), (0.0, None));
+        assert_eq!(
+            pool.source_frames(7, virtual_core::sequence::ShowSequence::default().rate()),
+            None
+        );
     }
 
     /// Requires the FFmpeg CLI from the documented build prerequisites.
@@ -367,8 +481,8 @@ mod tests {
         let good = pool.add(file.clone()).unwrap();
         let missing = pool.add("/nonexistent/virtual-pool.mov".into()).unwrap();
         let worker = PoolWorker::new();
-        for (id, path) in pool.take_unrequested() {
-            worker.submit(id, path, 3);
+        for (id, path, token) in pool.take_unrequested() {
+            worker.submit(id, path, 3, token).unwrap();
         }
         let mut posters = 0;
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
@@ -378,21 +492,79 @@ mod tests {
                 std::time::Instant::now() < deadline,
                 "pool worker timed out"
             );
-            let Some(probe) = worker.try_recv() else {
+            let Ok(probe) = worker.try_recv() else {
                 std::thread::sleep(std::time::Duration::from_millis(10));
                 continue;
             };
             assert_eq!(probe.epoch, 3);
-            posters += usize::from(probe.thumbnail.is_some());
-            assert!(pool.complete(probe.id, &probe.path, probe.metadata));
+            posters += usize::from(probe.thumbnail.as_ref().is_some_and(Result::is_ok));
+            assert!(pool.complete(probe.id, &probe.path, probe.token, probe.metadata));
             pending -= 1;
         }
         let _ = std::fs::remove_file(&file);
         assert_eq!(posters, 1);
         assert_eq!(pool.get(good).unwrap().problem(), None);
         // Two seconds at 30 fps; trims on the timeline stop here.
-        assert!((59..=60).contains(&pool.source_frames(good, 30).unwrap()));
+        assert!(
+            (59..=60).contains(
+                &pool
+                    .source_frames(good, virtual_core::sequence::ShowSequence::default().rate())
+                    .unwrap()
+            )
+        );
+        pool.get_mut(good)
+            .unwrap()
+            .install_poster(Err("poster decode failed".into()), |_| unreachable!());
+        assert_eq!(
+            pool.get(good).unwrap().poster_error.as_deref(),
+            Some("poster decode failed")
+        );
+        assert_eq!(pool.get(good).unwrap().problem(), None);
+        assert!(pool.retry(good));
+        assert!(pool.get(good).unwrap().poster_error.is_none());
+        assert_eq!(pool.get(good).unwrap().problem(), Some("loading"));
+        assert!(
+            pool.take_unrequested()
+                .iter()
+                .any(|request| request.0 == good)
+        );
         assert!(pool.get(missing).unwrap().error.is_some());
-        assert_eq!(pool.source_frames(missing, 30), None);
+        assert_eq!(
+            pool.source_frames(
+                missing,
+                virtual_core::sequence::ShowSequence::default().rate()
+            ),
+            None
+        );
+    }
+
+    #[test]
+    fn queue_saturation_defers_work_and_worker_loss_is_retryable() {
+        let (requests, incoming) = mpsc::sync_channel(1);
+        let (_outgoing, results) = mpsc::sync_channel(1);
+        let worker = PoolWorker { requests, results };
+        let mut pool = MediaPool::default();
+        let first = pool.add("/first.mov".into()).unwrap();
+        let second = pool.add("/second.mov".into()).unwrap();
+        let items = pool.take_unrequested();
+        worker
+            .submit(items[0].0, items[0].1.clone(), 0, items[0].2)
+            .unwrap();
+        assert!(matches!(
+            worker.submit(items[1].0, items[1].1.clone(), 0, items[1].2),
+            Err(TrySendError::Full(_))
+        ));
+        pool.defer(second, items[1].2);
+        assert_eq!(pool.take_unrequested()[0].0, second);
+        drop(incoming);
+        assert!(matches!(
+            worker.submit(first, "/first.mov".into(), 0, items[0].2),
+            Err(TrySendError::Disconnected(_))
+        ));
+        pool.worker_failed();
+        assert!(pool.get(first).unwrap().error.is_some());
+        assert!(pool.retry(first));
+        assert_eq!(pool.get(first).unwrap().problem(), Some("loading"));
+        assert!(pool.take_unrequested().iter().any(|item| item.0 == first));
     }
 }

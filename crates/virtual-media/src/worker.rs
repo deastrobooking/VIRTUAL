@@ -849,6 +849,99 @@ mod tests {
     }
 
     #[test]
+    fn real_files_decode_at_seeked_timestamps_across_source_changes() {
+        use crate::{DiscontinuityPolicy, FrameScheduler, FrameSelection, probe_movie};
+        let dir = std::env::temp_dir().join(format!("virtual-decoder-cuts-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut paths = Vec::new();
+        for color in ["red", "blue"] {
+            let path = dir.join(format!("{color}.mp4"));
+            let status = std::process::Command::new("ffmpeg")
+                .args([
+                    "-hide_banner",
+                    "-loglevel",
+                    "error",
+                    "-y",
+                    "-f",
+                    "lavfi",
+                    "-i",
+                ])
+                .arg(format!("color=c={color}:size=64x64:rate=10:duration=2"))
+                .args(["-an", "-c:v", "mpeg4"])
+                .arg(&path)
+                .status()
+                .expect("FFmpeg CLI is a build prerequisite");
+            assert!(status.success());
+            paths.push(path);
+        }
+        let decoder = DeckDecoder::spawn(4);
+        for (generation, path, seconds) in [(1, &paths[0], 1), (2, &paths[1], 0), (3, &paths[1], 1)]
+        {
+            let movie = probe_movie(path).unwrap();
+            assert!(!movie.has_audio);
+            let target = MediaTime::new(seconds, 1).unwrap();
+            decoder.load_indexed(
+                path.clone(),
+                movie.decode_path,
+                generation,
+                Some(target),
+                movie.keyframes.nearest_preceding(target),
+            );
+            let frame = loop {
+                let frame = decoder
+                    .recv_frame_timeout(Duration::from_secs(5))
+                    .expect("decoded frame");
+                if frame.generation == generation {
+                    break frame;
+                }
+            };
+            assert_eq!(frame.pts, target);
+            let VideoFramePayload::Rgba8(ref pixels) = frame.payload else {
+                panic!("expected RGBA")
+            };
+            if generation == 1 {
+                assert!(pixels.data[0] > pixels.data[2]);
+            } else {
+                assert!(pixels.data[2] > pixels.data[0]);
+            }
+            let mut scheduler =
+                FrameScheduler::new(4, generation, DiscontinuityPolicy::Blank).unwrap();
+            scheduler.enqueue(frame).unwrap();
+            assert!(matches!(
+                scheduler.select(target),
+                FrameSelection::Advanced(_)
+            ));
+        }
+        let with_audio = dir.join("with-audio.mp4");
+        let status = std::process::Command::new("ffmpeg")
+            .args([
+                "-hide_banner",
+                "-loglevel",
+                "error",
+                "-y",
+                "-f",
+                "lavfi",
+                "-i",
+                "color=c=black:size=64x64:rate=10:duration=1",
+                "-f",
+                "lavfi",
+                "-i",
+                "sine=frequency=440:duration=1",
+                "-c:v",
+                "mpeg4",
+                "-c:a",
+                "aac",
+                "-shortest",
+            ])
+            .arg(&with_audio)
+            .status()
+            .unwrap();
+        assert!(status.success());
+        assert!(probe_movie(&with_audio).unwrap().has_audio);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
     fn generator_streams_paced_frames_and_applies_live_settings() {
         let decoder = DeckDecoder::spawn(2);
         decoder.connect_generator(small_generator(), 9);

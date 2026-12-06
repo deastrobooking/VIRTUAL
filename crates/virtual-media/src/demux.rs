@@ -87,6 +87,7 @@ pub struct HapDemuxer {
     input: ffmpeg::format::context::Input,
     metadata: HapStreamMetadata,
     sequence: u64,
+    timestamp_origin: i64,
 }
 
 impl HapDemuxer {
@@ -112,6 +113,7 @@ impl HapDemuxer {
             })
             .ok_or(DemuxError::NoHapStream)?;
         let stream_index = stream.index();
+        let timestamp_origin = crate::probe::timestamp_origin(&stream);
         let time_base = stream.time_base();
         if time_base.numerator() <= 0 || time_base.denominator() <= 0 {
             return Err(DemuxError::InvalidTimeBase {
@@ -159,6 +161,7 @@ impl HapDemuxer {
             input,
             metadata,
             sequence: 0,
+            timestamp_origin,
         })
     }
 
@@ -194,8 +197,16 @@ impl HapDemuxer {
             };
 
             return Ok(Some(EncodedHapPacket {
-                pts: packet.pts().map(convert).transpose()?,
-                dts: packet.dts().map(convert).transpose()?,
+                pts: packet
+                    .pts()
+                    .and_then(|pts| pts.checked_sub(self.timestamp_origin))
+                    .map(convert)
+                    .transpose()?,
+                dts: packet
+                    .dts()
+                    .and_then(|dts| dts.checked_sub(self.timestamp_origin))
+                    .map(convert)
+                    .transpose()?,
                 duration: (packet.duration() > 0)
                     .then(|| convert(packet.duration()))
                     .transpose()?,

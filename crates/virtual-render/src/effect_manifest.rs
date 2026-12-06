@@ -672,7 +672,14 @@ mod tests {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../effects");
         let registry = discover_effect_packages(root);
         assert!(registry.errors.is_empty(), "{:?}", registry.errors);
-        assert_eq!(registry.effects.len(), 22);
+        assert_eq!(registry.effects.len(), 23);
+        assert!(
+            registry
+                .effects
+                .iter()
+                .any(|effect| effect.id == "chroma-key"
+                    && effect.supports_target(EffectPackageTarget::Deck))
+        );
         assert!(
             registry
                 .effects

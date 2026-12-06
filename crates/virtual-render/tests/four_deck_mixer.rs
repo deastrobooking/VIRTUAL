@@ -741,6 +741,68 @@ fn luma_keyed_upper_layer_reveals_the_lower_layer() {
 }
 
 #[test]
+fn chroma_key_reveals_lower_layer_and_keeps_non_key_colors() {
+    let Some((device, queue)) = device() else {
+        eprintln!("no GPU adapter; skipping");
+        return;
+    };
+    let mut mixer = FourDeckCompositor::new(&device, &queue, wgpu::TextureFormat::Rgba8UnormSrgb);
+    mixer.set_output_extent(&device, [SIZE, SIZE]);
+    mixer
+        .upload(&device, &queue, 0, &solid([255, 0, 0, 255]))
+        .unwrap();
+    mixer
+        .upload(&device, &queue, 1, &solid([0, 255, 0, 255]))
+        .unwrap();
+    let manifest = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../effects/chroma-key/effect.json");
+    mixer.watch_deck_effect_manifests(vec![manifest]);
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+    while !mixer.deck_effect_loaded("chroma-key") && std::time::Instant::now() < deadline {
+        std::thread::sleep(std::time::Duration::from_millis(10));
+        mixer.poll_deck_effect_reload();
+    }
+    assert!(
+        mixer.deck_effect_loaded("chroma-key"),
+        "{}",
+        mixer.deck_effect_reload_status()
+    );
+    let packages = std::array::from_fn(|index| {
+        if index == 1 {
+            DeckPackageSlot {
+                package_id: "chroma-key".into(),
+                ..Default::default()
+            }
+        } else {
+            DeckPackageSlot::default()
+        }
+    });
+    let settings = MixerParams {
+        levels: [1.0, 1.0, 0.0, 0.0],
+        ..Default::default()
+    };
+    let keyed = render_with_packages(&device, &queue, &mut mixer, settings, &packages);
+    assert_eq!(
+        mixer.deck_package_frame_stats().executed,
+        1,
+        "key pass did not execute"
+    );
+    assert_eq!(&keyed[..4], &[255, 0, 0, 255]);
+    mixer
+        .upload(&device, &queue, 1, &solid([0, 0, 255, 255]))
+        .unwrap();
+    let subject = render_with_packages(&device, &queue, &mut mixer, settings, &packages);
+    assert_eq!(&subject[..4], &[0, 0, 255, 255]);
+    let mut bypass = packages.clone();
+    bypass[1].bypassed = true;
+    mixer
+        .upload(&device, &queue, 1, &solid([0, 255, 0, 255]))
+        .unwrap();
+    let unkeyed = render_with_packages(&device, &queue, &mut mixer, settings, &bypass);
+    assert_eq!(&unkeyed[..4], &[0, 255, 0, 255]);
+}
+
+#[test]
 fn upper_layer_effects_are_applied_before_the_layer_blend() {
     let Some((device, queue)) = device() else {
         eprintln!("no GPU adapter; skipping");

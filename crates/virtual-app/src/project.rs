@@ -46,6 +46,12 @@ pub fn snapshot(
 ) -> ProjectFile {
     ProjectFile {
         sequence: ui.sequence.clone(),
+        other_sequences: ui
+            .parked
+            .iter()
+            .map(|parked| parked.sequence.clone())
+            .collect(),
+        active_sequence: ui.active_sequence,
         media: ui.media_pool.to_project(),
         project_id: session.project_id.to_owned(),
         takes: session.takes,
@@ -356,6 +362,13 @@ fn semantic(mut project: ProjectFile) -> ProjectFile {
 
 pub fn apply_master(project: &ProjectFile, ui: &mut UiState) {
     ui.sequence = project.sequence.clone();
+    ui.parked = project
+        .other_sequences
+        .iter()
+        .cloned()
+        .map(crate::ui::session::ParkedSequence::new)
+        .collect();
+    ui.active_sequence = project.active_sequence.min(ui.parked.len());
     ui.media_pool = crate::pool::MediaPool::from_project(&project.media);
     ui.session_editor = Default::default();
     ui.bpm = project.settings.bpm;
@@ -1471,6 +1484,45 @@ mod tests {
         assert_eq!(restored.audio_channel, Some(5));
         assert_eq!(restored.audio_analysis.band_gains_db[7], 9.5);
         assert_eq!(restored.audio_map, ui.audio_map);
+    }
+
+    #[test]
+    fn every_sequence_and_the_open_one_round_trip_through_the_project() {
+        let mut ui = UiState::default();
+        ui.sequence.name = "First".into();
+        assert!(ui.new_sequence(None));
+        ui.sequence.name = "Second".into();
+        ui.sequence.fps_denominator = 1001;
+        ui.sequence.add_track(false).unwrap();
+        ui.sequence.tracks[4].deck = Some(2);
+        assert!(ui.new_sequence(None));
+        ui.sequence.name = "Third".into();
+        assert!(ui.open_sequence(1));
+        let project = snapshot(
+            &ui,
+            &FourDeckMixer::default(),
+            &ClipBank::default(),
+            &[DeckTransport::default(); 4],
+            &MidiMapper::default(),
+            &std::array::from_fn(|_| None),
+            ProjectSessionMetadata {
+                project_id: "0123456789abcdef0123456789abcdef",
+                takes: Vec::new(),
+                graph: Default::default(),
+                random_seeds: Default::default(),
+            },
+        );
+        project.validate().expect("sequences validate");
+        assert_eq!(project.sequence.name, "Second");
+        assert_eq!(project.active_sequence, 1);
+        let mut restored = UiState::default();
+        apply_master(&project, &mut restored);
+        assert_eq!(restored.sequence_names(), vec!["First", "Second", "Third"]);
+        assert_eq!(restored.sequence, ui.sequence);
+        assert_eq!(restored.sequence.tracks[4].deck, Some(2));
+        assert_eq!(restored.sequence.rate().numerator, 30_000);
+        assert!(restored.open_sequence(2));
+        assert_eq!(restored.sequence.name, "Third");
     }
 
     #[test]

@@ -333,7 +333,8 @@ fn v7_sequence_round_trips_and_v6_defaults_to_empty_arrangement() {
     assert_eq!(project.version, PROJECT_VERSION);
     assert_eq!(project.sequence.clips[0].source_in, 15);
     assert_eq!(project.sequence.markers[0].name, "Opening cue");
-    assert!(!project.sequence.clips[0].linked_audio);
+    assert_eq!(project.sequence.clips[0].link, 0);
+    assert_eq!(project.sequence.clips.len(), 1);
     // Fields added after v7 default to an ordinary, fully editable arrangement.
     assert!(project.sequence.clips[0].enabled);
     assert!(
@@ -352,12 +353,137 @@ fn v7_sequence_round_trips_and_v6_defaults_to_empty_arrangement() {
         project.decks[0].clips[0].clone().unwrap()
     );
     assert_eq!(project.media[0].name, "v6-a.mov");
-    project.sequence.clips[0].linked_audio = true;
+    project.sequence.clips[0].link = 3;
     let path = std::env::temp_dir().join(format!(
         "virtual-v7-{}.virtual",
         virtual_io::new_project_id()
     ));
     save_project_atomic(&path, &project).unwrap();
     assert_eq!(load_project(&path).unwrap(), project);
+    fs::remove_file(path).unwrap();
+}
+
+#[test]
+fn v8_golden_project_routes_tracks_and_turns_linked_audio_into_audio_clips() {
+    use virtual_core::sequence::AUDIO_TRACK_BASE;
+    let raw: serde_json::Value =
+        serde_json::from_str(include_str!("fixtures/project-v8.virtual")).unwrap();
+    assert_eq!(raw["version"], 8);
+    assert_eq!(raw["sequence"]["clips"][1]["linked_audio"], true);
+    assert!(raw["sequence"]["tracks"][0].get("deck").is_none());
+    assert!(raw["sequence"].get("fps_denominator").is_none());
+    let project = load_project(fixture_path("tests/fixtures/project-v8.virtual")).unwrap();
+    assert_eq!(project.version, PROJECT_VERSION);
+    let sequence = &project.sequence;
+    // A whole rate, and V1–V4 keep playing through decks A–D.
+    assert_eq!((sequence.fps, sequence.fps_denominator), (30, 1));
+    let decks: Vec<_> = sequence.tracks.iter().map(|track| track.deck).collect();
+    assert_eq!(decks, vec![Some(0), Some(1), Some(2), Some(3)]);
+    assert!(sequence.tracks[1].locked && sequence.tracks[3].muted);
+    assert_eq!(sequence.audio_tracks.len(), 4);
+    // The flagged clip gained an audio clip on A3, cut and linked like its video.
+    assert_eq!(sequence.clips.len(), 3);
+    let (opening, video, audio) = (&sequence.clips[0], &sequence.clips[1], &sequence.clips[2]);
+    assert_eq!(opening.link, 0);
+    assert_eq!(audio.track, AUDIO_TRACK_BASE + 2);
+    assert_ne!(video.link, 0);
+    assert_eq!(audio.link, video.link);
+    assert_eq!(
+        (audio.asset, audio.start, audio.duration, audio.source_in),
+        (video.asset, video.start, video.duration, video.source_in)
+    );
+    assert!(!audio.enabled && !audio.legacy_linked_audio && !video.legacy_linked_audio);
+    assert_eq!(sequence.linked(video.id), vec![video.id, audio.id]);
+    assert_eq!(sequence.marked_range(), Some((30, 200)));
+    assert_eq!(project.media.len(), 2);
+    assert!(project.other_sequences.is_empty());
+    // Saved as the current version it reloads identically, without the old flag.
+    let path = std::env::temp_dir().join(format!(
+        "virtual-v8-{}.virtual",
+        virtual_io::new_project_id()
+    ));
+    save_project_atomic(&path, &project).unwrap();
+    let written: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
+    assert!(
+        written["sequence"]["clips"][1]
+            .get("linked_audio")
+            .is_none()
+    );
+    assert_eq!(written["sequence"]["tracks"][2]["deck"], 2);
+    assert_eq!(load_project(&path).unwrap(), project);
+    fs::remove_file(path).unwrap();
+}
+
+#[test]
+fn v9_golden_project_round_trips_sequences_rates_routing_and_links() {
+    let raw: serde_json::Value =
+        serde_json::from_str(include_str!("fixtures/project-v9.virtual")).unwrap();
+    assert_eq!(raw["version"], 9);
+    let project = load_project(fixture_path("tests/fixtures/project-v9.virtual")).unwrap();
+    // The active sequence is the second of two in bin order.
+    assert_eq!(
+        (project.other_sequences.len(), project.active_sequence),
+        (1, 1)
+    );
+    let cut = &project.sequence;
+    assert_eq!(cut.name, "Broadcast cut");
+    let rate = cut.rate();
+    assert_eq!((rate.numerator, rate.denominator), (30_000, 1001));
+    assert_eq!(cut.timecode(1800), "00:01:00;02");
+    // Five video tracks: V5 is unrouted and V4 shares deck A with V1.
+    let decks: Vec<_> = cut.tracks.iter().map(|track| track.deck).collect();
+    assert_eq!(decks, vec![Some(0), Some(1), Some(2), Some(0), None]);
+    assert_eq!(cut.audio_tracks.len(), 2);
+    assert_eq!(cut.playable_on_deck(0, 10).unwrap().name, "Title");
+    // An L-cut pair stays linked although the two clips differ in length.
+    let picture = cut
+        .clips
+        .iter()
+        .find(|clip| clip.name == "Interview")
+        .unwrap();
+    let partners = cut.linked(picture.id);
+    assert_eq!(partners.len(), 2);
+    assert!(cut.clip(partners[1]).unwrap().duration > picture.duration);
+    // A reversed half-speed clip, a ranged colour marker and a bin survive too.
+    let cutaway = cut
+        .clips
+        .iter()
+        .find(|clip| clip.name == "Cutaway")
+        .unwrap();
+    assert_eq!((cutaway.speed, cutaway.source_used()), (-50, 15));
+    assert_eq!((cut.markers[0].duration, cut.markers[0].color), (90, 4));
+    assert_eq!(project.media[1].bin, "Interviews");
+    // Files written before those fields existed read as normal speed, no bin.
+    assert_eq!(project.other_sequences[0].clips[0].speed, 100);
+    assert_eq!(project.media[0].bin, "");
+    assert_eq!(project.other_sequences[0].name, "Planned show");
+    assert_eq!(project.other_sequences[0].fps_denominator, 1);
+    // Nothing is lost or rewritten by a load and save.
+    let path = std::env::temp_dir().join(format!(
+        "virtual-v9-{}.virtual",
+        virtual_io::new_project_id()
+    ));
+    save_project_atomic(&path, &project).unwrap();
+    let written: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
+    for key in ["sequence", "other_sequences", "active_sequence", "media"] {
+        assert_eq!(written[key], raw[key], "{key} changed in a round trip");
+    }
+    assert_eq!(load_project(&path).unwrap(), project);
+    // A file from a newer app is refused, not opened with data dropped.
+    let mut newer = raw.clone();
+    newer["version"] = serde_json::json!(PROJECT_VERSION + 1);
+    newer["sequence"]["future_field"] = serde_json::json!({"kept": false});
+    fs::write(&path, serde_json::to_vec(&newer).unwrap()).unwrap();
+    assert!(matches!(
+        load_project(&path),
+        Err(virtual_io::ProjectError::UnsupportedVersion(version)) if version == PROJECT_VERSION + 1
+    ));
+    // A sequence that points at a missing track or asset is refused too.
+    let mut broken = raw.clone();
+    broken["other_sequences"][0]["clips"][0]["track"] = serde_json::json!(9);
+    fs::write(&path, serde_json::to_vec(&broken).unwrap()).unwrap();
+    assert!(load_project(&path).is_err());
     fs::remove_file(path).unwrap();
 }

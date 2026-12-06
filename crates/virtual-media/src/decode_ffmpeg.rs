@@ -156,8 +156,25 @@ impl FfmpegVideoDecoder {
         seek_to: Option<MediaTime>,
         frame_pool: FrameBufferPool,
     ) -> Result<Self, FfmpegDecodeError> {
-        let path = path.as_ref();
-        let mut decoder = Self::open_with_pool(path, frame_pool.clone())?;
+        Self::open_at_internal(path.as_ref(), seek_to, false, frame_pool)
+    }
+
+    /// Isolated preview decoding (Source monitor audition). Like thumbnails,
+    /// it may use FFmpeg's HAP pixel decoder because it never feeds a deck.
+    pub fn open_for_preview(
+        path: impl AsRef<Path>,
+        seek_to: Option<MediaTime>,
+    ) -> Result<Self, FfmpegDecodeError> {
+        Self::open_at_internal(path.as_ref(), seek_to, true, FrameBufferPool::new(4))
+    }
+
+    fn open_at_internal(
+        path: &Path,
+        seek_to: Option<MediaTime>,
+        allow_hap: bool,
+        frame_pool: FrameBufferPool,
+    ) -> Result<Self, FfmpegDecodeError> {
+        let mut decoder = Self::open_internal(path, allow_hap, frame_pool.clone())?;
         if let Some(seek_to) = seek_to {
             decoder.seek(seek_to)?;
             // Some MPEG demuxers seek past the requested keyframe or lose
@@ -166,7 +183,7 @@ impl FfmpegVideoDecoder {
             match decoder.next_frame() {
                 Ok(Some(frame)) if frame.pts <= seek_to => decoder.pending_frame = Some(frame),
                 Ok(_) | Err(FfmpegDecodeError::MissingTimestamp) => {
-                    decoder = Self::open_with_pool(path, frame_pool)?;
+                    decoder = Self::open_internal(path, allow_hap, frame_pool)?;
                 }
                 Err(error) => return Err(error),
             }

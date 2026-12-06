@@ -41,6 +41,8 @@ pub struct MovieMetadata {
     pub frame_rate: Option<FrameRate>,
     pub duration: Option<MediaTime>,
     pub frame_count: Option<u64>,
+    /// Whether the container exposes an audio stream (not a playback guarantee).
+    pub has_audio: bool,
     pub alpha: AlphaMode,
     pub decode_path: DecodePath,
     pub health: MediaHealth,
@@ -78,6 +80,7 @@ pub fn probe_movie(path: impl AsRef<Path>) -> Result<MovieMetadata, ProbeError> 
         .best(ffmpeg::media::Type::Video)
         .ok_or(ProbeError::NoVideoStream)?;
     let stream_index = stream.index();
+    let has_audio = input.streams().best(ffmpeg::media::Type::Audio).is_some();
     let parameters = stream.parameters();
     let codec_id = parameters.id();
     // SAFETY: parameters owns a live AVCodecParameters for this scope.
@@ -139,6 +142,7 @@ pub fn probe_movie(path: impl AsRef<Path>) -> Result<MovieMetadata, ProbeError> 
         frame_rate,
         duration,
         frame_count,
+        has_audio,
         alpha: alpha_mode(codec_id, codec_tag),
         decode_path,
         health,

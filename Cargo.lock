@@ -3739,6 +3739,7 @@ dependencies = [
  "thiserror 2.0.19",
  "virtual-core",
  "virtual-graph",
+ "virtual-media",
 ]
 
 [[package]]

@@ -1,0 +1,21 @@
+{
+  "format": "virtual-effect",
+  "version": 2,
+  "id": "chroma-key",
+  "name": "Chroma key",
+  "description": "Remove a green, blue or custom-colored background before compositing. Tune tolerance, softness and spill for the footage.",
+  "role": "effect",
+  "targets": ["deck"],
+  "abi": "deck-v1",
+  "shader": "chroma_key.wgsl",
+  "vertex_entry": "vs_main",
+  "fragment_entry": "fs_main",
+  "parameters": [
+    {"id": "key-red", "label": "Key red", "minimum": 0.0, "maximum": 1.0, "default": 0.0},
+    {"id": "key-green", "label": "Key green", "minimum": 0.0, "maximum": 1.0, "default": 1.0},
+    {"id": "key-blue", "label": "Key blue", "minimum": 0.0, "maximum": 1.0, "default": 0.0},
+    {"id": "tolerance", "label": "Tolerance", "minimum": 0.0, "maximum": 1.0, "default": 0.18},
+    {"id": "softness", "label": "Edge softness", "minimum": 0.0, "maximum": 0.5, "default": 0.08},
+    {"id": "spill", "label": "Spill reduction", "minimum": 0.0, "maximum": 1.0, "default": 0.5}
+  ]
+}

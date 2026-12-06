@@ -559,6 +559,7 @@ mod tests {
 
     fn movie(name: &str) -> MovieMetadata {
         MovieMetadata {
+            has_audio: false,
             path: PathBuf::from(name),
             display_name: name.to_owned(),
             container: "mov".to_owned(),

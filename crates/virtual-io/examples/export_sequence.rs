@@ -27,7 +27,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 .ok_or_else(|| format!("Missing source for {}", clip.name))
         })
         .collect();
-    export_sequence_otio(&output_path, &project.sequence, &sources?)?;
+    let sources = sources?;
+    virtual_media::validate_sequence_sources(&project.sequence, &sources)?;
+    export_sequence_otio(&output_path, &project.sequence, &sources)?;
     println!("Exported {}", output_path.display());
     Ok(())
 }

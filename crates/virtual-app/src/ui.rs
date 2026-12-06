@@ -59,7 +59,7 @@ use virtual_render::{
 
 /// Session-only operator workspace; Show Mode always uses Performance.
 #[derive(Default, Clone, Copy, PartialEq, Eq)]
-enum Workspace {
+pub(crate) enum Workspace {
     #[default]
     Performance,
     Session,
@@ -69,10 +69,15 @@ enum Workspace {
 
 /// Everything the overlay owns. All plain data — no GPU handles, no channels.
 pub struct UiState {
-    workspace: Workspace,
+    pub(crate) workspace: Workspace,
     pub(crate) sequence: virtual_core::sequence::ShowSequence,
     /// Media the timeline edits with, independent of the deck clip grid.
     pub(crate) media_pool: crate::pool::MediaPool,
+    pub(crate) audition: crate::audition::SourceAudition,
+    /// The project's other sequences, in bin order without the open one.
+    pub(crate) parked: Vec<session::ParkedSequence>,
+    /// Bin position of the open sequence.
+    pub(crate) active_sequence: usize,
     pub(crate) session_editor: session::SessionEditor,
     pub(crate) program_texture: Option<egui::TextureId>,
     pub master_opacity: f32,
@@ -191,6 +196,9 @@ impl Default for UiState {
             workspace: Workspace::default(),
             sequence: Default::default(),
             media_pool: Default::default(),
+            audition: Default::default(),
+            parked: Vec::new(),
+            active_sequence: 0,
             session_editor: Default::default(),
             program_texture: None,
             master_opacity: 1.0,
@@ -1044,12 +1052,18 @@ pub fn draw(
                             session::draw_bin(ui, state, clips, &mut actions);
                         });
                         ui.separator();
-                        ui.vertical(|ui| session::draw(ui, state, &mut actions));
+                        ui.vertical(|ui| {
+                            session::draw(ui, state, &mut actions);
+                            session::draw_chroma_key(ui, state);
+                            session::draw_stop_motion(ui, state);
+                        });
                     });
                 } else {
                     session::draw_bin(ui, state, clips, &mut actions);
                     ui.separator();
                     session::draw(ui, state, &mut actions);
+                    session::draw_chroma_key(ui, state);
+                    session::draw_stop_motion(ui, state);
                 }
                 return;
             }

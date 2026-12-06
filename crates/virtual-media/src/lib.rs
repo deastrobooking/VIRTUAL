@@ -18,6 +18,7 @@ mod mixer;
 mod probe;
 mod record;
 mod schedule;
+mod sequence_check;
 mod thumbnail;
 mod transport;
 mod worker;
@@ -50,9 +51,10 @@ pub use schedule::{
     DiscontinuityPolicy, EnqueueError, FrameScheduler, FrameSelection, ScheduledFrame,
     SchedulerError, SchedulerStats,
 };
+pub use sequence_check::{is_single_image, validate_clip_source, validate_sequence_sources};
 pub use thumbnail::{
     PRELOAD_MAX_BYTES_PER_FRAME, PRELOAD_MAX_EXTENT, THUMBNAIL_MAX_EXTENT, Thumbnail,
-    ThumbnailRequest, ThumbnailResult, ThumbnailWorker, generate_thumbnail,
+    ThumbnailRequest, ThumbnailResult, ThumbnailWorker, generate_thumbnail, scale_rgba_to_fit,
 };
 pub use transport::{DeckTransport, EndMode, TransportEvent};
 pub use worker::{DeckDecoder, DecoderEvent, DecoderFailureInjection};

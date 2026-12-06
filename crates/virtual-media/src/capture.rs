@@ -134,6 +134,7 @@ impl CameraConfig {
 
     pub fn metadata(&self) -> MovieMetadata {
         MovieMetadata {
+            has_audio: false,
             path: self.virtual_path(),
             display_name: self.device.label.clone(),
             container: self.device.backend.clone(),
