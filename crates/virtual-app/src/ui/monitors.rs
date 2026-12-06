@@ -2,6 +2,92 @@
 use super::{UiAction, UiState};
 use virtual_media::{ClipAddress, ClipBank, CrossfadeBus, DeckId, DeckTransport, FourDeckMixer};
 
+/// Session source is a poster and range editor; Program is the live composition.
+pub(super) fn draw_session(ui: &mut egui::Ui, state: &mut UiState) {
+    ui.columns(2, |columns| {
+        columns[0].group(|ui| {
+            let editable = !state.session_editor.armed && !state.session_editor.playing;
+            let selected = state.media_pool.selected;
+            let asset = selected.and_then(|id| state.media_pool.get_mut(id));
+            ui.strong(format!(
+                "SOURCE · {}",
+                asset.as_ref().map_or("Select media", |a| a.name.as_str())
+            ));
+            let size = egui::vec2(ui.available_width(), 145.0);
+            if let Some(texture) = asset.as_ref().and_then(|a| a.poster.as_ref()) {
+                ui.add(
+                    egui::Image::new((texture.id(), texture.size_vec2()))
+                        .fit_to_exact_size(size)
+                        .maintain_aspect_ratio(true),
+                );
+            } else {
+                let (rect, _) = ui.allocate_exact_size(size, egui::Sense::hover());
+                ui.painter().rect_filled(rect, 0.0, egui::Color32::BLACK);
+            }
+            ui.small("Source poster · select media in Project to prepare its range");
+            ui.add_enabled_ui(asset.is_some() && editable, |ui| {
+                ui.horizontal(|ui| {
+                    let Some(asset) = asset else {
+                        ui.weak("In and Out appear here once media is selected");
+                        return;
+                    };
+                    let length = asset.duration().unwrap_or(21_600.0);
+                    let (mut start, mut end) = asset.range();
+                    ui.label("In (s)");
+                    if ui
+                        .add(
+                            egui::DragValue::new(&mut start)
+                                .speed(0.1)
+                                .range(0.0..=(length - 0.01).max(0.0)),
+                        )
+                        .changed()
+                    {
+                        asset.mark_in = start;
+                        // Keep the range non-empty when In passes Out.
+                        if asset.mark_out.is_some_and(|out| out <= start) {
+                            asset.mark_out = None;
+                        }
+                    }
+                    ui.label("Out (s)");
+                    if ui
+                        .add(
+                            egui::DragValue::new(&mut end)
+                                .speed(0.1)
+                                .range(0.0..=length),
+                        )
+                        .changed()
+                        && end > asset.mark_in
+                    {
+                        asset.mark_out = Some(end);
+                    }
+                    ui.weak(format!("{:.2} s", asset.range().1 - asset.range().0));
+                });
+            });
+        });
+        columns[1].group(|ui| {
+            ui.strong("PROGRAM · LIVE COMPOSITION");
+            let size = egui::vec2(ui.available_width(), 145.0);
+            if let Some(texture) = state.program_texture {
+                let aspect =
+                    state.composition_extent[0] as f32 / state.composition_extent[1].max(1) as f32;
+                ui.add(
+                    egui::Image::new((texture, egui::vec2(size.x, size.x / aspect)))
+                        .fit_to_exact_size(size)
+                        .maintain_aspect_ratio(true),
+                );
+            } else {
+                let (rect, _) = ui.allocate_exact_size(size, egui::Sense::hover());
+                ui.painter().rect_filled(rect, 0.0, egui::Color32::BLACK);
+            }
+            ui.monospace(virtual_core::sequence::timecode(
+                state.session_editor.frame,
+                state.sequence.fps,
+            ));
+            ui.small("Live composition · arm the timeline to audition the sequence");
+        });
+    });
+}
+
 pub(super) fn draw(
     ui: &mut egui::Ui,
     state: &mut UiState,

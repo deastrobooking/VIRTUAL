@@ -1,9 +1,9 @@
 //! Bounded decoder actor used by each active mixer deck.
 
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::mpsc::{self, Receiver, SyncSender, TryRecvError, TrySendError};
+use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
@@ -32,7 +32,11 @@ enum DecoderCommand {
         config: CameraConfig,
         generation: u64,
     },
-    AudvisStream { port: u16, generation: u64, stats: Arc<Mutex<AudvisStreamStats>> },
+    AudvisStream {
+        port: u16,
+        generation: u64,
+        stats: Arc<Mutex<AudvisStreamStats>>,
+    },
     Generator {
         settings: GeneratorSettings,
         generation: u64,
@@ -280,7 +284,9 @@ impl DeckDecoder {
     }
 
     pub fn audvis_stream_stats(&self) -> AudvisStreamStats {
-        self.audvis_stream_stats.lock().map_or_else(|_| AudvisStreamStats::default(), |stats| *stats)
+        self.audvis_stream_stats
+            .lock()
+            .map_or_else(|_| AudvisStreamStats::default(), |stats| *stats)
     }
 
     /// Starts a procedural source. Frames are rendered on this deck's worker
@@ -472,9 +478,16 @@ impl Session {
                 *next_due += Duration::from_secs_f64(interval);
                 Ok(Some(frame))
             }
-            Self::AudvisStream { receiver, generation, pool, .. } => {
+            Self::AudvisStream {
+                receiver,
+                generation,
+                pool,
+                ..
+            } => {
                 let frame = receiver.poll(pool).map_err(|error| error.to_string())?;
-                let Some(frame) = frame else { return Ok(None); };
+                let Some(frame) = frame else {
+                    return Ok(None);
+                };
                 Ok(Some(ScheduledFrame {
                     pts: frame.pts,
                     duration: None,
@@ -615,7 +628,9 @@ fn decoder_loop(
                 Ok(()) => {}
                 Err(TrySendError::Full(frame)) => {
                     if session.as_ref().is_some_and(Session::is_live) {
-                        if let Some(active) = session.as_ref() { active.note_drop(); }
+                        if let Some(active) = session.as_ref() {
+                            active.note_drop();
+                        }
                         // Never let a stalled render loop create seconds of
                         // camera latency. Drop capture frames until the
                         // bounded render queue has room again.
@@ -751,7 +766,11 @@ fn handle_command(
             }
             false
         }
-        DecoderCommand::AudvisStream { port, generation, stats } => {
+        DecoderCommand::AudvisStream {
+            port,
+            generation,
+            stats,
+        } => {
             *pending = None;
             *session = None;
             match AudvisStreamReceiver::bind(port, stats.clone()) {
@@ -767,7 +786,9 @@ fn handle_command(
                 Err(error) => {
                     let _ = events.send(DecoderEvent::Error {
                         generation,
-                        message: format!("Could not listen for AudVis stream on 127.0.0.1:{port}: {error}"),
+                        message: format!(
+                            "Could not listen for AudVis stream on 127.0.0.1:{port}: {error}"
+                        ),
                     });
                 }
             }

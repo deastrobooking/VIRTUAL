@@ -6,8 +6,8 @@ use std::time::{Instant, SystemTime, UNIX_EPOCH};
 use virtual_core::MediaTime;
 use virtual_generate::GeneratorSettings;
 use virtual_media::{
-    CLIPS_PER_DECK, CameraConfig, CameraDevice, CameraRecorder, ClipAddress, ClipRestoreRequest, DeckId,
-    DeckState, FolderScanRequest, SubmitError, ThumbnailRequest, VideoFramePayload,
+    CLIPS_PER_DECK, CameraConfig, CameraDevice, CameraRecorder, ClipAddress, ClipRestoreRequest,
+    DeckId, DeckState, FolderScanRequest, SubmitError, ThumbnailRequest, VideoFramePayload,
     discover_cameras,
 };
 use virtual_session::{CommandOperation, CommandOrigin};
@@ -523,6 +523,39 @@ impl State {
         );
     }
 
+    /// Play pool media on a deck from `position`, without involving a clip
+    /// slot. The deck stops claiming whichever grid clip it showed before.
+    pub(crate) fn launch_pool_movie(
+        &mut self,
+        deck: DeckId,
+        movie: virtual_media::MovieMetadata,
+        position: f64,
+        in_point: f64,
+        out_point: f64,
+    ) {
+        let index = deck.index();
+        self.stop_camera_recording(deck);
+        self.master_effect_processor.reset_history();
+        self.clips
+            .remember_position(deck, self.transports[index].position);
+        self.clips.deactivate(deck);
+        self.launches.cancel(deck);
+        let path = movie.path.clone();
+        let decode_path = movie.decode_path;
+        let start_at = media_time_from_seconds(position);
+        let seek_to = if decode_path == virtual_media::DecodePath::FfmpegVideo {
+            start_at.and_then(|target| movie.keyframes.nearest_preceding(target))
+        } else {
+            None
+        };
+        let generation = self.mixer.activate(deck, movie);
+        self.live_configs[index] = None;
+        self.reset_playback(deck, generation);
+        self.transports[index].reset_range(in_point, Some(out_point));
+        self.transports[index].position = position;
+        self.decoders[index].load_indexed(path, decode_path, generation, start_at, seek_to);
+    }
+
     pub(crate) fn queue_clip(&mut self, address: ClipAddress, now: Instant) {
         if self.clips.movie(address).is_none() {
             return;
@@ -580,7 +613,8 @@ impl State {
     pub(crate) fn connect_audvis_stream(&mut self, deck: DeckId, port: u16) {
         self.stop_camera_recording(deck);
         self.master_effect_processor.reset_history();
-        self.clips.remember_position(deck, self.transports[deck.index()].position);
+        self.clips
+            .remember_position(deck, self.transports[deck.index()].position);
         self.launches.cancel(deck);
         self.clips.deactivate(deck);
         let config = CameraConfig {
@@ -599,7 +633,10 @@ impl State {
         self.reset_playback(deck, generation);
         self.transports[deck.index()].end_mode = virtual_media::EndMode::OneShot;
         self.decoders[deck.index()].connect_audvis_stream(port, generation);
-        self.camera_status = format!("Listening for AudVis on 127.0.0.1:{port} (Deck {})", deck.label());
+        self.camera_status = format!(
+            "Listening for AudVis on 127.0.0.1:{port} (Deck {})",
+            deck.label()
+        );
     }
 
     /// Puts a procedural source on `deck`. Like a camera, it replaces the

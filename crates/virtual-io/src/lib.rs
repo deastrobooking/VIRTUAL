@@ -23,14 +23,15 @@ pub use project::{
     DeckPackageModulationRouteProject, DeckPackageProject, DeckProject, EffectGroupProject,
     EffectParameterValueProject, EffectProject, EffectSlotProject, EffectTargetProject,
     EndModeProject, GENERATOR_PARAMETER_COUNT, GeneratorProject, LEGACY_PROJECT_FORMAT,
-    LFO_CONTROL_PARAMETERS, LfoProject, LfoWaveformProject, MODULATION_SOURCES, MappingModeProject,
-    MasterEffectKindProject, MasterEffectSlotProject, MasterEffectsProject, MasterLfoProject,
-    MasterModulationProject, MasterModulationRouteProject, MidiClockProject, MidiMappingProject,
-    MidiMessageProject, ModRouteProject, NdiProject, OutputProject, PROJECT_FORMAT,
-    PROJECT_VERSION, ProjectError, ProjectFile, ProjectSettings, QuantizationProject,
-    SourceModeProject, TakeMetadataProject, ThemeAppearanceProject, ThemeProject, TransformProject,
-    TransportProject, autosave_path, load_project, new_project_id, recovery_is_newer,
-    relativize_media_paths, resolve_media_paths, save_project_atomic, save_project_portable,
+    LFO_CONTROL_PARAMETERS, LfoProject, LfoWaveformProject, MAX_MEDIA_ASSETS, MODULATION_SOURCES,
+    MappingModeProject, MasterEffectKindProject, MasterEffectSlotProject, MasterEffectsProject,
+    MasterLfoProject, MasterModulationProject, MasterModulationRouteProject, MediaAssetProject,
+    MidiClockProject, MidiMappingProject, MidiMessageProject, ModRouteProject, NdiProject,
+    OutputProject, PROJECT_FORMAT, PROJECT_VERSION, ProjectError, ProjectFile, ProjectSettings,
+    QuantizationProject, SourceModeProject, TakeMetadataProject, ThemeAppearanceProject,
+    ThemeProject, TransformProject, TransportProject, autosave_path, load_project,
+    migrate_sequence_media, new_project_id, recovery_is_newer, relativize_media_paths,
+    resolve_media_paths, save_project_atomic, save_project_portable,
 };
 
 mod sequence_export;

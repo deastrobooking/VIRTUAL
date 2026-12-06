@@ -329,10 +329,30 @@ fn v6_golden_project_preserves_packages_modulation_and_clock_rig() {
 fn v7_sequence_round_trips_and_v6_defaults_to_empty_arrangement() {
     let legacy = load_project(fixture_path("tests/fixtures/project-v6.virtual")).unwrap();
     assert!(legacy.sequence.clips.is_empty());
-    let project = load_project(fixture_path("tests/fixtures/project-v7.virtual")).unwrap();
+    let mut project = load_project(fixture_path("tests/fixtures/project-v7.virtual")).unwrap();
     assert_eq!(project.version, PROJECT_VERSION);
     assert_eq!(project.sequence.clips[0].source_in, 15);
     assert_eq!(project.sequence.markers[0].name, "Opening cue");
+    assert!(!project.sequence.clips[0].linked_audio);
+    // Fields added after v7 default to an ordinary, fully editable arrangement.
+    assert!(project.sequence.clips[0].enabled);
+    assert!(
+        project
+            .sequence
+            .tracks
+            .iter()
+            .all(|t| !t.locked && !t.muted)
+    );
+    assert_eq!(project.sequence.marked_range(), None);
+    // The v7 clip named deck A slot 1; that file is now pool asset 1.
+    assert_eq!(project.sequence.clips[0].asset, 1);
+    assert_eq!(project.media.len(), 1);
+    assert_eq!(
+        project.media[0].path,
+        project.decks[0].clips[0].clone().unwrap()
+    );
+    assert_eq!(project.media[0].name, "v6-a.mov");
+    project.sequence.clips[0].linked_audio = true;
     let path = std::env::temp_dir().join(format!(
         "virtual-v7-{}.virtual",
         virtual_io::new_project_id()

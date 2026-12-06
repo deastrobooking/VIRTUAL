@@ -19,9 +19,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .clips
         .iter()
         .map(|clip| {
-            project.decks[usize::from(clip.track)].clips[usize::from(clip.slot)]
-                .clone()
-                .map(|path| (clip.id, path))
+            project
+                .media
+                .iter()
+                .find(|asset| asset.id == clip.asset && !asset.path.as_os_str().is_empty())
+                .map(|asset| (clip.id, asset.path.clone()))
                 .ok_or_else(|| format!("Missing source for {}", clip.name))
         })
         .collect();

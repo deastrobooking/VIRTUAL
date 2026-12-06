@@ -46,6 +46,7 @@ pub fn snapshot(
 ) -> ProjectFile {
     ProjectFile {
         sequence: ui.sequence.clone(),
+        media: ui.media_pool.to_project(),
         project_id: session.project_id.to_owned(),
         takes: session.takes,
         graph: Some(session.graph),
@@ -355,6 +356,7 @@ fn semantic(mut project: ProjectFile) -> ProjectFile {
 
 pub fn apply_master(project: &ProjectFile, ui: &mut UiState) {
     ui.sequence = project.sequence.clone();
+    ui.media_pool = crate::pool::MediaPool::from_project(&project.media);
     ui.session_editor = Default::default();
     ui.bpm = project.settings.bpm;
     ui.quantization = quantization_from_project(project.settings.quantization);

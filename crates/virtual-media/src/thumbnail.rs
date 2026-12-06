@@ -57,7 +57,7 @@ impl ThumbnailWorker {
                     match command {
                         ThumbnailCommand::Generate(request) => {
                             let thumbnail =
-                                generate(&request.path).map_err(|error| error.to_string());
+                                generate_thumbnail(&request.path).map_err(|error| error.to_string());
                             if results_tx
                                 .send(ThumbnailResult {
                                     address: request.address,
@@ -112,7 +112,8 @@ impl Drop for ThumbnailWorker {
     }
 }
 
-fn generate(path: &std::path::Path) -> Result<Thumbnail, crate::FfmpegDecodeError> {
+/// Decode a poster frame for `path`. Blocking: call from a worker thread.
+pub fn generate_thumbnail(path: &std::path::Path) -> Result<Thumbnail, crate::FfmpegDecodeError> {
     let mut decoder = FfmpegVideoDecoder::open_for_thumbnail(path)?;
     let frame = decoder
         .next_frame()?

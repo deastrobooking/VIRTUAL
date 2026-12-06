@@ -14,7 +14,7 @@ use virtual_graph::ProjectGraph;
 pub const PROJECT_FORMAT: &str = "virtual-project";
 /// Pre-rename identity. Still read; never written.
 pub const LEGACY_PROJECT_FORMAT: &str = "oneiroi-project";
-pub const PROJECT_VERSION: u32 = 7;
+pub const PROJECT_VERSION: u32 = 8;
 /// Three LFOs, five audio sources, beat, bar, then eight spectrum bands.
 pub const MODULATION_SOURCES: usize = 10 + SPECTRUM_BANDS;
 /// Enabled, rate, depth, phase and offset.
@@ -24,6 +24,22 @@ pub const GENERATOR_PARAMETER_COUNT: u8 = 46;
 const MINIMUM_PROJECT_VERSION: u32 = 1;
 pub const DECK_COUNT: usize = 4;
 pub const CLIPS_PER_DECK: usize = 8;
+pub const MAX_MEDIA_ASSETS: usize = 512;
+
+/// One entry in the project media pool. Timeline clips refer to it by `id`,
+/// so replacing or relinking the file never disturbs the edit.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct MediaAssetProject {
+    pub id: u64,
+    pub name: String,
+    /// Empty when the media is offline and waiting to be relinked.
+    pub path: PathBuf,
+    /// Source In/Out in seconds, used by Insert and Overwrite.
+    #[serde(default)]
+    pub mark_in: f64,
+    #[serde(default)]
+    pub mark_out: Option<f64>,
+}
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct ProjectFile {
@@ -39,6 +55,9 @@ pub struct ProjectFile {
     pub random_seeds: std::collections::BTreeMap<String, u64>,
     #[serde(default)]
     pub sequence: virtual_core::sequence::ShowSequence,
+    /// Media pool for the timeline, independent of the deck clip grid.
+    #[serde(default)]
+    pub media: Vec<MediaAssetProject>,
     pub settings: ProjectSettings,
     pub decks: Vec<DeckProject>,
     #[serde(default)]
@@ -57,6 +76,7 @@ impl Default for ProjectFile {
             graph: None,
             random_seeds: std::collections::BTreeMap::new(),
             sequence: Default::default(),
+            media: Vec::new(),
             settings: ProjectSettings::default(),
             decks: (0..DECK_COUNT)
                 .map(|index| DeckProject {
@@ -79,6 +99,30 @@ impl ProjectFile {
         self.sequence
             .validate()
             .map_err(|e| ProjectError::InvalidValue(e.into()))?;
+        if self.media.len() > MAX_MEDIA_ASSETS
+            || self.media.iter().enumerate().any(|(index, asset)| {
+                asset.id == 0
+                    || asset.name.len() > 256
+                    || !asset.mark_in.is_finite()
+                    || asset.mark_in < 0.0
+                    || asset
+                        .mark_out
+                        .is_some_and(|out| !out.is_finite() || out <= asset.mark_in)
+                    || self.media[..index].iter().any(|other| other.id == asset.id)
+            })
+        {
+            return Err(ProjectError::InvalidValue("media pool is invalid".into()));
+        }
+        if self
+            .sequence
+            .clips
+            .iter()
+            .any(|clip| self.media.iter().all(|asset| asset.id != clip.asset))
+        {
+            return Err(ProjectError::InvalidValue(
+                "a timeline clip refers to media that is not in the pool".into(),
+            ));
+        }
         if self.format != PROJECT_FORMAT && self.format != LEGACY_PROJECT_FORMAT {
             return Err(ProjectError::WrongFormat(self.format.clone()));
         }
@@ -1824,6 +1868,7 @@ pub fn load_project(path: impl AsRef<Path>) -> Result<ProjectFile, ProjectError>
         source,
     })?;
     let mut project: ProjectFile = serde_json::from_reader(BufReader::new(file))?;
+    migrate_sequence_media(&mut project);
     project.validate()?;
     project.format = PROJECT_FORMAT.to_owned();
     let source_version = project.version;
@@ -1838,6 +1883,80 @@ pub fn load_project(path: impl AsRef<Path>) -> Result<ProjectFile, ProjectError>
     }
     project.version = PROJECT_VERSION;
     Ok(project)
+}
+
+/// Give every timeline clip a media-pool asset. Projects written before the
+/// pool named a slot on the track's deck; that slot's file becomes an asset,
+/// shared by every clip that used it. A clip whose slot is empty or out of
+/// range keeps its place and gets an offline asset to relink.
+pub fn migrate_sequence_media(project: &mut ProjectFile) {
+    let mut offline: Vec<((u8, Option<u8>), u64)> = Vec::new();
+    for index in 0..project.sequence.clips.len() {
+        let clip = &project.sequence.clips[index];
+        let slot = clip.legacy_slot;
+        if clip.asset != 0 {
+            project.sequence.clips[index].legacy_slot = None;
+            continue;
+        }
+        let key = (clip.track, slot);
+        let path = slot.and_then(|slot| {
+            project
+                .decks
+                .get(usize::from(clip.track))?
+                .clips
+                .get(usize::from(slot))?
+                .clone()
+        });
+        let existing = match &path {
+            Some(path) => project
+                .media
+                .iter()
+                .find(|asset| asset.path == *path)
+                .map(|asset| asset.id),
+            None => offline
+                .iter()
+                .find(|(known, _)| *known == key)
+                .map(|(_, id)| *id),
+        };
+        let id = existing.unwrap_or_else(|| {
+            let id = (1..)
+                .find(|id| project.media.iter().all(|asset| asset.id != *id))
+                .unwrap_or(1);
+            let name = path
+                .as_ref()
+                .and_then(|path| path.file_name())
+                .map(|name| name.to_string_lossy().into_owned())
+                .unwrap_or_else(|| clip.name.clone());
+            if path.is_none() {
+                offline.push((key, id));
+            }
+            project.media.push(MediaAssetProject {
+                id,
+                name: name.chars().take(128).collect(),
+                path: path.unwrap_or_default(),
+                mark_in: 0.0,
+                mark_out: None,
+            });
+            id
+        });
+        let clip = &mut project.sequence.clips[index];
+        clip.asset = id;
+        clip.legacy_slot = None;
+    }
+}
+
+fn media_paths(project: &mut ProjectFile) -> impl Iterator<Item = &mut PathBuf> {
+    project
+        .decks
+        .iter_mut()
+        .flat_map(|deck| deck.clips.iter_mut().flatten())
+        .chain(
+            project
+                .media
+                .iter_mut()
+                .map(|asset| &mut asset.path)
+                .filter(|path| !path.as_os_str().is_empty()),
+        )
 }
 
 pub fn save_project_atomic(
@@ -1914,11 +2033,7 @@ pub fn save_project_portable(
 
 /// Rewrite absolute clip paths under `base` as `base`-relative paths.
 pub fn relativize_media_paths(project: &mut ProjectFile, base: &Path) {
-    for path in project
-        .decks
-        .iter_mut()
-        .flat_map(|deck| deck.clips.iter_mut().flatten())
-    {
+    for path in media_paths(project) {
         if path.is_absolute()
             && let Ok(relative) = path.strip_prefix(base)
             && !relative.as_os_str().is_empty()
@@ -1930,11 +2045,7 @@ pub fn relativize_media_paths(project: &mut ProjectFile, base: &Path) {
 
 /// Resolve relative clip paths against `base`, the project file's folder.
 pub fn resolve_media_paths(project: &mut ProjectFile, base: &Path) {
-    for path in project
-        .decks
-        .iter_mut()
-        .flat_map(|deck| deck.clips.iter_mut().flatten())
-    {
+    for path in media_paths(project) {
         if path.is_relative() {
             *path = base.join(&*path);
         }
@@ -1985,12 +2096,74 @@ mod tests {
     }
 
     #[test]
+    fn slot_based_timeline_clips_migrate_to_shared_pool_assets() {
+        use virtual_core::sequence::SequenceClip;
+        let clip = |id: u64, track: u8, slot: Option<u8>, start: u64| SequenceClip {
+            id,
+            track,
+            asset: 0,
+            legacy_slot: slot,
+            name: format!("clip {id}"),
+            start,
+            duration: 10,
+            source_in: 0,
+            linked_audio: false,
+            enabled: true,
+        };
+        let mut project = ProjectFile::default();
+        project.decks[0].clips[2] = Some(PathBuf::from("/show/a.mov"));
+        project.sequence.clips = vec![
+            clip(1, 0, Some(2), 0),
+            clip(2, 0, Some(2), 10),
+            clip(3, 1, Some(5), 0),
+            clip(4, 1, Some(5), 10),
+            clip(5, 2, None, 0),
+        ];
+        assert!(project.validate().is_err());
+        migrate_sequence_media(&mut project);
+        project.validate().unwrap();
+        let assets: Vec<u64> = project.sequence.clips.iter().map(|c| c.asset).collect();
+        // Two cuts of one file share an asset; so do two cuts of one empty slot.
+        assert_eq!(assets, vec![1, 1, 2, 2, 3]);
+        assert_eq!(project.media[0].path, PathBuf::from("/show/a.mov"));
+        assert_eq!(project.media[0].name, "a.mov");
+        assert!(project.media[1].path.as_os_str().is_empty());
+        assert_eq!(project.media[1].name, "clip 3");
+        assert!(
+            project
+                .sequence
+                .clips
+                .iter()
+                .all(|c| c.legacy_slot.is_none())
+        );
+        // Already-migrated projects are left alone.
+        let before = project.clone();
+        migrate_sequence_media(&mut project);
+        assert_eq!(project, before);
+        // A clip pointing at a missing asset is rejected, as is a duplicate id.
+        project.sequence.clips[0].asset = 99;
+        assert!(project.validate().is_err());
+        project.sequence.clips[0].asset = 1;
+        project.media[1].id = 1;
+        assert!(project.validate().is_err());
+    }
+
+    #[test]
     fn portable_save_relativizes_media_inside_the_show_folder_only() {
         let show = test_path("portable-show");
         let path = show.join("set.virtual");
         let mut project = ProjectFile::default();
         project.decks[0].clips[0] = Some(show.join("media/intro.mov"));
         project.decks[1].clips[2] = Some(PathBuf::from("/elsewhere/loop.mov"));
+        for (id, path) in [(1, show.join("media/pool.mov")), (2, PathBuf::new())] {
+            project.media.push(MediaAssetProject {
+                id,
+                name: "pool".into(),
+                path,
+                mark_in: 0.0,
+                mark_out: None,
+            });
+        }
         save_project_portable(&path, &project).unwrap();
 
         let stored = load_project(&path).unwrap();

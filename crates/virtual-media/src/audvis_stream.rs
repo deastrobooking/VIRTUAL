@@ -71,7 +71,9 @@ impl AudvisStreamReceiver {
                 Ok((stream, address)) if address.ip().is_loopback() => {
                     stream.set_nonblocking(true)?;
                     self.stream = Some(stream);
-                    if let Ok(mut stats) = self.stats.lock() { stats.connected = true; }
+                    if let Ok(mut stats) = self.stats.lock() {
+                        stats.connected = true;
+                    }
                 }
                 Ok((_stream, _)) => {}
                 Err(error) if error.kind() == io::ErrorKind::WouldBlock => {}
@@ -140,19 +142,27 @@ impl AudvisStreamReceiver {
     }
 
     fn read_header(&mut self) -> io::Result<bool> {
-        let Some(stream) = self.stream.as_mut() else { return Ok(false); };
+        let Some(stream) = self.stream.as_mut() else {
+            return Ok(false);
+        };
         read_part(stream, &mut self.header, &mut self.header_read)
     }
 
     fn read_payload(&mut self) -> io::Result<bool> {
-        let Some(stream) = self.stream.as_mut() else { return Ok(false); };
-        let Some(payload) = self.payload.as_mut() else { return Ok(false); };
+        let Some(stream) = self.stream.as_mut() else {
+            return Ok(false);
+        };
+        let Some(payload) = self.payload.as_mut() else {
+            return Ok(false);
+        };
         read_part(stream, payload, &mut self.payload_read)
     }
 
     fn disconnected(&mut self) {
         self.stream = None;
-        if let Ok(mut stats) = self.stats.lock() { stats.connected = false; }
+        if let Ok(mut stats) = self.stats.lock() {
+            stats.connected = false;
+        }
         self.header_read = 0;
         self.payload = None;
         self.payload_read = 0;
@@ -165,7 +175,12 @@ impl AudvisStreamReceiver {
 fn read_part(stream: &mut TcpStream, target: &mut [u8], filled: &mut usize) -> io::Result<bool> {
     while *filled < target.len() {
         match stream.read(&mut target[*filled..]) {
-            Ok(0) => return Err(io::Error::new(io::ErrorKind::UnexpectedEof, "stream closed")),
+            Ok(0) => {
+                return Err(io::Error::new(
+                    io::ErrorKind::UnexpectedEof,
+                    "stream closed",
+                ));
+            }
             Ok(count) => *filled += count,
             Err(error) if error.kind() == io::ErrorKind::WouldBlock => return Ok(false),
             Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
@@ -176,7 +191,10 @@ fn read_part(stream: &mut TcpStream, target: &mut [u8], filled: &mut usize) -> i
 }
 
 fn is_disconnect(error: &io::Error) -> bool {
-    matches!(error.kind(), io::ErrorKind::UnexpectedEof | io::ErrorKind::ConnectionReset | io::ErrorKind::BrokenPipe)
+    matches!(
+        error.kind(),
+        io::ErrorKind::UnexpectedEof | io::ErrorKind::ConnectionReset | io::ErrorKind::BrokenPipe
+    )
 }
 
 fn validate_header(header: &[u8; HEADER_BYTES]) -> io::Result<(u32, u32, u64, u64, usize)> {

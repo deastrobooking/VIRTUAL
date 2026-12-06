@@ -10,6 +10,7 @@ mod osc;
 mod output;
 mod paths;
 mod playback;
+mod pool;
 mod project;
 mod project_io;
 mod project_save;
@@ -99,6 +100,7 @@ struct State {
     egui_state: egui_winit::State,
     egui_renderer: egui_wgpu::Renderer,
     sequence_export: Option<std::sync::mpsc::Receiver<Result<PathBuf, String>>>,
+    pool_worker: pool::PoolWorker,
     clock: Clock,
     ui: ui::UiState,
     gpu_info: String,
@@ -300,23 +302,29 @@ impl ApplicationHandler for App {
                             .and_then(|name| name.to_str())
                             .unwrap_or("media")
                     );
+                } else if state.ui.session_active() {
+                    // The Session workspace edits with the media pool, not deck slots.
+                    state.import_pool_path(path);
                 } else {
                     state.import_dropped(path);
                 }
             }
             WindowEvent::ModifiersChanged(modifiers) => state.modifiers = modifiers.state(),
-            WindowEvent::KeyboardInput { event, .. }
-                if event.state == ElementState::Pressed && !event.repeat =>
-            {
-                if let PhysicalKey::Code(code) = event.physical_key
-                    && shortcuts::allowed(
-                        code,
-                        state.modifiers,
-                        response.consumed
-                            || state.egui_state.egui_ctx().egui_wants_keyboard_input(),
-                    )
-                {
-                    state.handle_key(code);
+            WindowEvent::KeyboardInput { event, .. } if event.state == ElementState::Pressed => {
+                if let PhysicalKey::Code(code) = event.physical_key {
+                    let editing = response.consumed
+                        || state.egui_state.egui_ctx().egui_wants_keyboard_input();
+                    if event.repeat {
+                        // Only timeline frame-stepping repeats while a key is held.
+                        if !editing && state.ui.session_repeats(code) {
+                            state.ui.session_key(code, state.modifiers);
+                        }
+                    } else if !editing && state.ui.session_key(code, state.modifiers) {
+                        // The Session timeline owns its modified editing keys
+                        // (Cmd/Ctrl+K, Shift+Delete, …) whenever no text field has focus.
+                    } else if shortcuts::allowed(code, state.modifiers, editing) {
+                        state.handle_key(code);
+                    }
                 }
             }
             WindowEvent::RedrawRequested => state.render(),
@@ -692,6 +700,7 @@ impl State {
             egui_state,
             egui_renderer,
             sequence_export: None,
+            pool_worker: pool::PoolWorker::new(),
             clock: Clock::new(Instant::now()),
             ui,
             gpu_info,
@@ -800,6 +809,7 @@ impl State {
         self.ui.effect_reload_failed = self.master_effect_processor.has_reload_errors();
         self.ui.deck_effect_reload_failed = self.compositor.has_deck_effect_reload_errors();
         self.poll_sequence_export();
+        self.poll_media_pool();
         self.poll_project_saves();
         self.poll_imports();
         self.poll_folder_scans();

@@ -88,6 +88,8 @@ impl State {
                     self.reset_playback(deck, generation);
                 }
                 ui::UiAction::ExportSequence => self.export_sequence(),
+                ui::UiAction::ImportPoolMedia => self.import_pool_dialog(),
+                ui::UiAction::RelinkPoolMedia(id) => self.relink_pool_dialog(id),
                 ui::UiAction::SaveProject => self.save_project_from_ui(),
                 ui::UiAction::SaveProjectAs => self.save_project_as_dialog(),
                 ui::UiAction::OpenProject => self.open_project_from_ui(),

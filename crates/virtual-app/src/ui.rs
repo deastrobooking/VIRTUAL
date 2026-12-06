@@ -71,6 +71,8 @@ enum Workspace {
 pub struct UiState {
     workspace: Workspace,
     pub(crate) sequence: virtual_core::sequence::ShowSequence,
+    /// Media the timeline edits with, independent of the deck clip grid.
+    pub(crate) media_pool: crate::pool::MediaPool,
     pub(crate) session_editor: session::SessionEditor,
     pub(crate) program_texture: Option<egui::TextureId>,
     pub master_opacity: f32,
@@ -188,6 +190,7 @@ impl Default for UiState {
         Self {
             workspace: Workspace::default(),
             sequence: Default::default(),
+            media_pool: Default::default(),
             session_editor: Default::default(),
             program_texture: None,
             master_opacity: 1.0,
@@ -351,6 +354,11 @@ impl UiState {
         self.thumbnail_failures.clear();
     }
 
+    /// Dropped files go to the media pool while the Session workspace is open.
+    pub(crate) fn session_active(&self) -> bool {
+        self.workspace == Workspace::Session && !self.show_mode
+    }
+
     fn thumbnail(&self, address: ClipAddress, path: Option<&Path>) -> Option<&egui::TextureHandle> {
         let cached = self.thumbnails.get(&address)?;
         (Some(cached.path.as_path()) == path).then_some(&cached.texture)
@@ -437,6 +445,10 @@ pub enum UiAction {
     },
     SaveProject,
     ExportSequence,
+    /// Choose files to add to the timeline media pool.
+    ImportPoolMedia,
+    /// Choose a replacement file for a pool asset.
+    RelinkPoolMedia(u64),
     SaveProjectAs,
     OpenProject,
     BrowseOpenProject,
@@ -493,7 +505,10 @@ pub enum UiAction {
         deck: DeckId,
         config: virtual_media::CameraConfig,
     },
-    ConnectAudvisStream { deck: DeckId, port: u16 },
+    ConnectAudvisStream {
+        deck: DeckId,
+        port: u16,
+    },
     StartCameraRecording(ClipAddress),
     StopCameraRecording(DeckId),
 }
@@ -939,6 +954,7 @@ pub fn draw(
                     }
                 });
             }
+            if state.workspace != Workspace::Session {
             ui.horizontal(|ui| {
                 ui.label("A");
                 mappable(ui, &midi_map, ControlTarget::Crossfader, &mut actions, |ui| {
@@ -991,6 +1007,7 @@ pub fn draw(
                     |ui| ui.checkbox(&mut state.master_freeze, "master freeze"),
                 );
             });
+            }
             egui::ScrollArea::both()
                 .id_salt("performance-editor")
                 .auto_shrink([false, false])
@@ -1018,12 +1035,25 @@ pub fn draw(
                 );
                 return;
             }
-            monitors::draw(ui, state, mixer, clips, transports, &mut actions);
             if state.workspace == Workspace::Session {
-                session::draw(ui, state, mixer, clips, &mut actions);
-                session::draw_bin(ui, mixer, clips);
+                monitors::draw_session(ui, state);
+                ui.separator();
+                if ui.available_width() >= 900.0 {
+                    ui.horizontal_top(|ui| {
+                        ui.allocate_ui(egui::vec2(220.0, 340.0), |ui| {
+                            session::draw_bin(ui, state, clips, &mut actions);
+                        });
+                        ui.separator();
+                        ui.vertical(|ui| session::draw(ui, state, &mut actions));
+                    });
+                } else {
+                    session::draw_bin(ui, state, clips, &mut actions);
+                    ui.separator();
+                    session::draw(ui, state, &mut actions);
+                }
                 return;
             }
+            monitors::draw(ui, state, mixer, clips, transports, &mut actions);
             draw_clip_grid(
                 ui,
                 state,

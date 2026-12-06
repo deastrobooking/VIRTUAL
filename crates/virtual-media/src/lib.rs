@@ -5,8 +5,8 @@
 //! HAP packet decoding itself lives in `virtual-hap`; container demux and
 //! timestamped scheduling will be assembled here.
 
-mod capture;
 mod audvis_stream;
+mod capture;
 mod capture_interrupt;
 mod clips;
 mod decode_ffmpeg;
@@ -22,11 +22,11 @@ mod thumbnail;
 mod transport;
 mod worker;
 
+pub use audvis_stream::{AudvisFrame, AudvisStreamReceiver, AudvisStreamStats};
 pub use capture::{
     CAMERA_SCHEME, CameraConfig, CameraDevice, CameraDiscoveryError, CapturePixelFormat,
     camera_pts, default_camera_id, discover_cameras, native_camera_backend,
 };
-pub use audvis_stream::{AudvisFrame, AudvisStreamReceiver, AudvisStreamStats};
 pub use clips::{
     CLIPS_PER_DECK, ClipAddress, ClipBank, ClipLaunchMode, ClipPlayback, ClipRestoreRequest,
     ClipRestoreResult, ClipRestorer, ClipSlot, LaunchQueue,
@@ -52,7 +52,7 @@ pub use schedule::{
 };
 pub use thumbnail::{
     PRELOAD_MAX_BYTES_PER_FRAME, PRELOAD_MAX_EXTENT, THUMBNAIL_MAX_EXTENT, Thumbnail,
-    ThumbnailRequest, ThumbnailResult, ThumbnailWorker,
+    ThumbnailRequest, ThumbnailResult, ThumbnailWorker, generate_thumbnail,
 };
 pub use transport::{DeckTransport, EndMode, TransportEvent};
 pub use worker::{DeckDecoder, DecoderEvent, DecoderFailureInjection};

@@ -1,7 +1,8 @@
 //! Sequence playback uses the existing generation-safe deck launch/seek path.
 use crate::State;
+use std::path::{Path, PathBuf};
 use std::time::Instant;
-use virtual_media::{ClipAddress, DeckId, EndMode};
+use virtual_media::{DeckId, DeckState, EndMode};
 use virtual_session::{CommandOperation, CommandOrigin};
 
 impl State {
@@ -12,13 +13,22 @@ impl State {
             now.saturating_duration_since(last).as_secs_f64()
         });
         if editor.playing {
-            let frames = elapsed * f64::from(fps) + editor.fractional;
-            editor.frame = editor.frame.saturating_add(frames.floor() as u64);
-            editor.fractional = frames.fract();
+            // J/K/L shuttle: the planning clock runs at a signed rate.
+            let frames = elapsed * f64::from(fps) * editor.shuttle + editor.fractional;
+            let whole = frames.trunc();
+            let target = editor.frame as i64 + whole as i64;
+            editor.frame = target.max(0) as u64;
+            editor.fractional = frames - whole;
             let end = self.ui.sequence.duration();
-            if editor.frame >= end {
+            if editor.shuttle > 0.0 && editor.frame >= end {
                 editor.frame = end;
                 editor.playing = false;
+            } else if editor.shuttle < 0.0 && target <= 0 {
+                editor.playing = false;
+            }
+            if !editor.playing {
+                editor.shuttle = 1.0;
+                editor.fractional = 0.0;
             }
         }
         if !editor.armed {
@@ -30,21 +40,34 @@ impl State {
                 }
             }
             editor.active = [None; 4];
+            editor.loaded = [None; 4];
             editor.was_playing = false;
             return;
         }
         if editor.saved_bypass.is_none() {
             editor.saved_bypass = Some(self.ui.bypassed);
             self.launches = Default::default();
+            editor.loaded = [None; 4];
             editor.seek_requested = true;
         }
         let frame = editor.frame;
-        let playing = editor.playing;
-        let seek = std::mem::take(&mut editor.seek_requested);
+        // Decks only run forward: reverse shuttle holds them paused and scrubs
+        // with throttled seeks instead.
+        let reverse = editor.playing && editor.shuttle < 0.0;
+        let scrub = reverse
+            && editor.last_scrub.is_none_or(|last| {
+                now.saturating_duration_since(last) >= std::time::Duration::from_millis(80)
+            });
+        if scrub {
+            editor.last_scrub = Some(now);
+        }
+        let speed = editor.shuttle.clamp(0.25, 4.0) as f32;
+        let playing = editor.playing && !reverse;
+        let seek = std::mem::take(&mut editor.seek_requested) || scrub;
         let transport_changed = playing != editor.was_playing;
         editor.was_playing = playing;
         let desired: [Option<virtual_core::sequence::SequenceClip>; 4] =
-            std::array::from_fn(|i| self.ui.sequence.at(i as u8, frame).cloned());
+            std::array::from_fn(|i| self.ui.sequence.playable_at(i as u8, frame).cloned());
         for (i, clip) in desired.into_iter().enumerate() {
             let deck = DeckId::ALL[i];
             let Some(clip) = clip else {
@@ -53,51 +76,65 @@ impl State {
                 self.ui.session_editor.active[i] = None;
                 continue;
             };
-            let address = ClipAddress {
-                deck,
-                slot: usize::from(clip.slot),
-            };
             let position =
                 (clip.source_in + frame.saturating_sub(clip.start)) as f64 / f64::from(fps);
+            let source_in = clip.source_in as f64 / f64::from(fps);
             let source_end = (clip.source_in + clip.duration) as f64 / f64::from(fps);
-            let available = self.clips.movie(address).is_some_and(|movie| {
-                movie
-                    .duration
-                    .is_none_or(|d| source_end <= d.as_seconds() + 1.0 / f64::from(fps))
-            });
-            if !available {
+            // Any track can play any pool asset; the track only picks the deck.
+            let movie = self
+                .ui
+                .media_pool
+                .get(clip.asset)
+                .and_then(|asset| asset.movie.clone())
+                .filter(|movie| {
+                    movie
+                        .duration
+                        .is_none_or(|d| source_end <= d.as_seconds() + 1.0 / f64::from(fps))
+                });
+            let Some(movie) = movie else {
                 self.ui.bypassed[i] = true;
                 self.transports[i].playing = false;
                 self.ui.session_editor.active[i] = None;
                 self.ui.session_editor.status = format!(
-                    "V{}: missing, live, or too-short source in slot {}",
+                    "V{}: \"{}\" has offline, unreadable or too-short media",
                     i + 1,
-                    clip.slot + 1
+                    clip.name
                 );
                 continue;
-            }
-            let changed = self.ui.session_editor.active[i] != Some(clip.id)
-                || self.clips.active(deck) != Some(address.slot);
-            if changed {
+            };
+            // Relaunch only when the deck holds different media. Cuts within
+            // one asset keep the decoder running and seek only if they jump.
+            let on_deck = matches!(
+                &self.mixer.deck(deck).state,
+                DeckState::Ready(loaded) if loaded.path == movie.path
+            );
+            let relaunch = self.ui.session_editor.loaded[i] != Some(clip.asset) || !on_deck;
+            let cut = self.ui.session_editor.active[i] != Some(clip.id);
+            let jumped =
+                cut && (self.transports[i].position - position).abs() > 1.5 / f64::from(fps);
+            self.ui.session_editor.active[i] = Some(clip.id);
+            if relaunch {
                 self.record_show_operation(
                     CommandOrigin::Score,
                     now,
-                    CommandOperation::LaunchClip {
-                        deck: i as u8,
-                        slot: clip.slot,
+                    CommandOperation::SetParameter {
+                        path: format!("deck.{i}.sequence.media"),
+                        value: virtual_graph::ParameterValue::Text(
+                            movie.path.to_string_lossy().into_owned(),
+                        ),
                     },
                 );
-                self.launch_clip(address);
-                self.ui.session_editor.active[i] = Some(clip.id);
+                self.launch_pool_movie(deck, movie, position, source_in, source_end);
+                self.ui.session_editor.loaded[i] = Some(clip.asset);
             }
             self.ui.bypassed[i] = false;
-            self.transports[i].speed = 1.0;
+            self.transports[i].speed = speed;
             self.transports[i].frozen = false;
-            self.transports[i].in_point = clip.source_in as f64 / f64::from(fps);
+            self.transports[i].in_point = source_in;
             self.transports[i].duration = Some(source_end);
             self.transports[i].end_mode = EndMode::OneShot;
             self.transports[i].playing = playing;
-            if changed || seek || transport_changed {
+            if relaunch || seek || transport_changed || jumped {
                 self.transports[i].position = position;
                 self.record_show_operation(
                     CommandOrigin::Score,
@@ -107,9 +144,118 @@ impl State {
                         position_seconds: position,
                     },
                 );
-                self.seek_deck(deck);
+                // A fresh launch already started the decoder at this position.
+                if !relaunch {
+                    self.seek_deck(deck);
+                }
             }
         }
+    }
+
+    /// Submit unprobed pool media to the worker and install finished results.
+    pub(crate) fn poll_media_pool(&mut self) {
+        for (id, path) in self.ui.media_pool.take_unrequested() {
+            self.pool_worker.submit(id, path, self.project_epoch);
+        }
+        while let Some(probe) = self.pool_worker.try_recv() {
+            if probe.epoch != self.project_epoch
+                || !self
+                    .ui
+                    .media_pool
+                    .complete(probe.id, &probe.path, probe.metadata)
+            {
+                continue;
+            }
+            if let (Some(thumbnail), Some(asset)) =
+                (probe.thumbnail, self.ui.media_pool.get_mut(probe.id))
+            {
+                let [width, height] = thumbnail.extent;
+                asset.poster = Some(self.egui_state.egui_ctx().load_texture(
+                    format!("pool-poster-{}", probe.id),
+                    egui::ColorImage::from_rgba_unmultiplied(
+                        [width as usize, height as usize],
+                        &thumbnail.rgba,
+                    ),
+                    egui::TextureOptions::LINEAR,
+                ));
+            }
+            self.window.request_redraw();
+        }
+    }
+
+    /// Add a dropped or chosen file (or a folder's files) to the media pool.
+    pub(crate) fn import_pool_path(&mut self, path: PathBuf) {
+        let path = path.canonicalize().unwrap_or(path);
+        let mut files = if path.is_dir() {
+            std::fs::read_dir(&path)
+                .map(|entries| {
+                    entries
+                        .flatten()
+                        .map(|entry| entry.path())
+                        .filter(|file| file.is_file() && is_media(file))
+                        .collect::<Vec<_>>()
+                })
+                .unwrap_or_default()
+        } else {
+            vec![path]
+        };
+        files.sort();
+        let mut last = None;
+        let total = files.len();
+        let mut added = 0;
+        for file in files {
+            if let Some(id) = self.ui.media_pool.add(file) {
+                last = Some(id);
+                added += 1;
+            }
+        }
+        if let Some(id) = last {
+            self.ui.media_pool.selected = Some(id);
+        }
+        if added < total {
+            self.ui.session_editor.status = format!(
+                "Added {added} of {total} file(s); the media pool is full or a path is not a local file"
+            );
+        }
+        self.window.request_redraw();
+    }
+
+    pub(crate) fn import_pool_dialog(&mut self) {
+        let Some(files) = media_dialog().pick_files() else {
+            return;
+        };
+        for file in files {
+            self.import_pool_path(file);
+        }
+    }
+
+    pub(crate) fn relink_pool_dialog(&mut self, id: u64) {
+        let Some(asset) = self.ui.media_pool.get(id) else {
+            return;
+        };
+        let mut dialog = media_dialog();
+        if let Some(parent) = asset.path.parent().filter(|parent| parent.exists()) {
+            dialog = dialog.set_directory(parent);
+        }
+        let Some(path) = dialog.pick_file() else {
+            return;
+        };
+        let path = path.canonicalize().unwrap_or(path);
+        if self
+            .ui
+            .media_pool
+            .assets()
+            .iter()
+            .any(|other| other.id != id && other.path == path)
+        {
+            self.ui.session_editor.status =
+                "That file is already in the project as another asset".into();
+            return;
+        }
+        // Decks holding the old file reload on the next armed frame.
+        self.ui.session_editor.loaded = [None; 4];
+        self.ui.media_pool.relink(id, path);
+        self.ui.session_editor.seek_requested = true;
     }
 
     pub(crate) fn export_sequence(&mut self) {
@@ -130,19 +276,16 @@ impl State {
             .clips
             .iter()
             .filter_map(|clip| {
-                let deck = DeckId::ALL[usize::from(clip.track)];
-                let address = ClipAddress {
-                    deck,
-                    slot: usize::from(clip.slot),
-                };
-                self.clips
-                    .path(address)
-                    .map(|path| (clip.id, path.to_path_buf()))
+                self.ui
+                    .media_pool
+                    .get(clip.asset)
+                    .filter(|asset| !asset.offline())
+                    .map(|asset| (clip.id, asset.path.clone()))
             })
             .collect();
         if sources.len() != self.ui.sequence.clips.len() {
             self.ui.session_editor.status =
-                "Export needs a resolved file-backed source for every timeline clip".into();
+                "Export needs online media for every timeline clip; relink the offline ones".into();
             return;
         }
         let sequence = self.ui.sequence.clone();
@@ -178,5 +321,36 @@ impl State {
                 Err(std::sync::mpsc::TryRecvError::Empty) => {}
             }
         }
+    }
+}
+
+const MEDIA_EXTENSIONS: [&str; 10] = [
+    "mov", "mp4", "m4v", "mkv", "avi", "webm", "mxf", "png", "jpg", "jpeg",
+];
+
+fn is_media(path: &Path) -> bool {
+    path.extension()
+        .and_then(|extension| extension.to_str())
+        .is_some_and(|extension| {
+            MEDIA_EXTENSIONS
+                .iter()
+                .any(|known| known.eq_ignore_ascii_case(extension))
+        })
+}
+
+fn media_dialog() -> rfd::FileDialog {
+    rfd::FileDialog::new().add_filter("Video and still media", &MEDIA_EXTENSIONS)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn folder_imports_take_media_files_only() {
+        assert!(is_media(Path::new("/show/Take 1.MOV")));
+        assert!(is_media(Path::new("still.jpeg")));
+        assert!(!is_media(Path::new("notes.txt")));
+        assert!(!is_media(Path::new("mov")));
     }
 }

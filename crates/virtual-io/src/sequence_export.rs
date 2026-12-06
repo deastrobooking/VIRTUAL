@@ -24,8 +24,15 @@ fn file_url(path: &Path) -> String {
 pub fn sequence_otio(sequence: &ShowSequence, sources: &[(u64, PathBuf)]) -> Result<Value, String> {
     sequence.validate().map_err(str::to_owned)?;
     let mut tracks = Vec::new();
-    for track in 0..4 {
-        let mut clips: Vec<_> = sequence.clips.iter().filter(|c| c.track == track).collect();
+    let has_audio = sequence.clips.iter().any(|clip| clip.linked_audio);
+    for index in 0..if has_audio { 8 } else { 4 } {
+        let audio = index >= 4;
+        let track = index % 4;
+        let mut clips: Vec<_> = sequence
+            .clips
+            .iter()
+            .filter(|c| c.track == track && (!audio || c.linked_audio))
+            .collect();
         clips.sort_by_key(|c| c.start);
         let mut children = Vec::new();
         let mut cursor = 0;
@@ -42,8 +49,8 @@ pub fn sequence_otio(sequence: &ShowSequence, sources: &[(u64, PathBuf)]) -> Res
                 return Err("Export sources must be resolved absolute paths".into());
             }
             let reference = json!({"OTIO_SCHEMA":"ExternalReference.1", "target_url":file_url(&source.1), "metadata":{}, "available_range":null});
-            children.push(json!({"OTIO_SCHEMA":"Clip.2", "name":clip.name, "metadata":{"virtual":{"clip_id":clip.id,"slot":clip.slot}},
-                "effects":[], "markers":[], "enabled":true,
+            children.push(json!({"OTIO_SCHEMA":"Clip.2", "name":clip.name, "metadata":{"virtual":{"clip_id":clip.id,"asset":clip.asset}},
+                "effects":[], "markers":[], "enabled":clip.enabled,
                 "source_range":range(clip.source_in,clip.duration,sequence.fps),
                 "active_media_reference_key":"DEFAULT_MEDIA", "media_references":{"DEFAULT_MEDIA":reference}}));
             cursor = clip.end();
@@ -55,8 +62,9 @@ pub fn sequence_otio(sequence: &ShowSequence, sources: &[(u64, PathBuf)]) -> Res
             );
         }
         tracks.push(
-            json!({"OTIO_SCHEMA":"Track.1", "name":format!("V{}",track+1), "kind":"Video",
-            "metadata":{}, "effects":[], "markers":[], "source_range":null, "children":children}),
+            json!({"OTIO_SCHEMA":"Track.1", "name":format!("{}{}", if audio { "A" } else { "V" },track+1), "kind":if audio { "Audio" } else { "Video" },
+            "metadata":{"virtual":{"muted":sequence.tracks[usize::from(track)].muted,"locked":sequence.tracks[usize::from(track)].locked}},
+            "effects":[], "markers":[], "source_range":null, "children":children}),
         );
     }
     let markers: Vec<_> = sequence.markers.iter().map(|m| json!({"OTIO_SCHEMA":"Marker.2", "name":m.name, "color":"CYAN", "metadata":{}, "marked_range":range(m.frame,0,sequence.fps)})).collect();
@@ -118,11 +126,14 @@ mod tests {
         sequence.clips.push(SequenceClip {
             id: 1,
             track: 0,
-            slot: 0,
+            asset: 1,
+            legacy_slot: None,
             name: "Shot".into(),
             start: 30,
             duration: 60,
             source_in: 12,
+            linked_audio: false,
+            enabled: false,
         });
         let doc = sequence_otio(&sequence, &[(1, PathBuf::from("/tmp/shot #1.mov"))]).unwrap();
         let children = &doc["tracks"]["children"][0]["children"];
@@ -133,7 +144,47 @@ mod tests {
             children[1]["media_references"]["DEFAULT_MEDIA"]["target_url"],
             "file:///tmp/shot%20%231.mov"
         );
+        // Disabled clips keep their place and are flagged, not dropped.
+        assert_eq!(children[1]["enabled"], false);
+        assert_eq!(
+            doc["tracks"]["children"][0]["metadata"]["virtual"]["muted"],
+            false
+        );
         assert_eq!(doc["tracks"]["children"].as_array().unwrap().len(), 4);
         assert!(sequence_otio(&sequence, &[]).is_err());
+    }
+
+    #[test]
+    fn linked_audio_exports_matching_source_trim_and_gap() {
+        let mut sequence = ShowSequence::default();
+        sequence.clips.push(SequenceClip {
+            id: 3,
+            track: 1,
+            asset: 2,
+            legacy_slot: None,
+            name: "Take".into(),
+            start: 30,
+            duration: 60,
+            source_in: 15,
+            linked_audio: true,
+            enabled: true,
+        });
+        let doc = sequence_otio(&sequence, &[(3, PathBuf::from("/tmp/take.mov"))]).unwrap();
+        let tracks = doc["tracks"]["children"].as_array().unwrap();
+        assert_eq!(tracks.len(), 8);
+        assert_eq!(tracks[5]["kind"], "Audio");
+        assert_eq!(tracks[5]["name"], "A2");
+        assert_eq!(
+            tracks[5]["children"][0]["source_range"]["duration"]["value"],
+            30
+        );
+        assert_eq!(
+            tracks[5]["children"][1]["source_range"],
+            tracks[1]["children"][1]["source_range"]
+        );
+        assert_eq!(
+            tracks[5]["children"][1]["media_references"],
+            tracks[1]["children"][1]["media_references"]
+        );
     }
 }
